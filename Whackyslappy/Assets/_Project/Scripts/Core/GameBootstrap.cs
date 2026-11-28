@@ -26,7 +26,7 @@ namespace WhackySlappy.Core
             // Run each step alone. If one step fails, log it and continue.
             RunStep("CreateFloor", () => CreateFloor(arenaRoot));
             RunStep("CreatePlayerBlockerWalls", () => CreatePlayerBlockerWalls(arenaRoot));
-            RunStep("EnsureDirectionalLight", EnsureDirectionalLight);
+            RunStep("EnsureSingleSun", EnsureSingleSun);
             RunStep("CreatePlayer", () => CreatePlayer(arenaRoot));
             RunStep("BuildEnvironment", () => EnvironmentBuilder.Build(arenaRoot));
             RunStep("EnsureCrosshairOnRoot", () => EnsureCrosshairOnRoot(arenaRoot));
@@ -161,18 +161,44 @@ namespace WhackySlappy.Core
         }
 
         /// <summary>
-        /// Ensures there is at least one directional light in the scene.
+        /// Makes exactly one Sun the only light in the scene. The scene
+        /// file ships its own Directional Light, this bootstrap had a
+        /// fallback, and EnvironmentBuilder retints whichever Light it
+        /// finds first; stacked, that is multiple light sources. Now the
+        /// first Directional Light found (the scene's own) is adopted as
+        /// THE Sun and every other Light component in the scene is
+        /// disabled and destroyed once, at startup. With no directional
+        /// light at all, a new "Sun" is created. The Sun is
+        /// aimed at Euler (50, -30, 0): light shines along its local +Z,
+        /// so shadows are cast toward down-back-left, i.e. toward -X and
+        /// +Z (left = -X, back = +Z relative to the player looking down
+        /// +Z at the arena's -Z edge). QualitySettings are untouched:
+        /// shadow quality still needs separate sign-off.
         /// </summary>
-        private static void EnsureDirectionalLight()
+        private static void EnsureSingleSun()
         {
-            var dirLight = Object.FindAnyObjectByType<Light>();
-            if (dirLight == null || dirLight.type != LightType.Directional)
+            Light[] lights = Object.FindObjectsByType<Light>(
+                FindObjectsSortMode.None);
+            Light sun = null;
+            for (int i = 0; i < lights.Length; i++)
             {
-                var go = new GameObject("DirectionalLight");
-                go.AddComponent<Light>().type = LightType.Directional;
-                go.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
-                go.transform.position = new Vector3(0, 3, 0);
+                if (sun == null && lights[i].type == LightType.Directional)
+                {
+                    sun = lights[i];
+                    continue;
+                }
+                lights[i].enabled = false;
+                Object.Destroy(lights[i]);
             }
+
+            if (sun == null)
+            {
+                var go = new GameObject("Sun");
+                go.AddComponent<Light>().type = LightType.Directional;
+                go.transform.position = new Vector3(0, 3, 0);
+                sun = go.GetComponent<Light>();
+            }
+            sun.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
         }
 
         /// <summary>
