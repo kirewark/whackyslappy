@@ -49,6 +49,13 @@ namespace WhackySlappy.NPC
         // is the primary swing axis (set to right, bending forward/back).
         private static readonly Vector3 TopAnchor = new Vector3(0f, 1f, 0f);
 
+        // Neck joint limits (deg): the head swings about 35 deg off
+        // vertical and twists about 25 deg. Mirrors the limb limit style,
+        // including the same negative/positive twist pair arms/legs pass.
+        private const float NeckSwingLimit1 = 35f;
+        private const float NeckSwingLimit2 = 25f;
+        private const float NeckTwistLimit = 25f;
+
         /// <summary>
         /// Adds two arms (upper + lower capsule each) and two legs (upper +
         /// lower capsule each) under npcRoot, joins them with CharacterJoints
@@ -130,6 +137,64 @@ namespace WhackySlappy.NPC
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Gives the head child of an NPC built by NpcController.Create()
+        /// its own Rigidbody and a CharacterJoint to the root Rigidbody at
+        /// the neck point (top of the torso capsule, derived from the
+        /// torso collider's height — not a new magic constant), so a head
+        /// hit swings the head on its neck while the torso keeps only the
+        /// baseline spin. Mirrors BuildLimb's body settings and reuses
+        /// AddJoint (twist axis down, swing axis right, auto-configured
+        /// connected anchor) with 35 deg swing / 25 deg twist limits. The
+        /// head collider was created before AddLimbs, so that method's
+        /// pairwise IgnoreCollision pass (GetComponentsInChildren) already
+        /// covers it: once the head gets its own Rigidbody it never
+        /// self-collides with the torso, support capsule or limbs.
+        /// Returns the head Rigidbody (null if head/root/torso missing).
+        /// </summary>
+        public static Rigidbody AddHeadPhysics(Transform npcRoot, Transform head,
+            Rigidbody rootRigidbody, Transform torso, float headMass)
+        {
+            if (head == null || rootRigidbody == null || torso == null)
+            {
+                Debug.LogWarning("NpcBodyBuilder: head, root Rigidbody or torso "
+                    + "missing, skipping physics head (head stays fixed to root).");
+                return null;
+            }
+
+            // Same body settings as BuildLimb (damping etc.) so the head
+            // settles on its joint at the same rate as the ragdoll limbs.
+            Rigidbody headRb = head.gameObject.AddComponent<Rigidbody>();
+            headRb.mass = headMass;
+            headRb.linearDamping = 0.2f;
+            headRb.angularDamping = 0.3f;
+            headRb.interpolation = RigidbodyInterpolation.None;
+            // Collision detection stays at the default (Discrete).
+
+            // Neck anchor = top of the torso capsule (root-local y). The
+            // torso is a primitive CapsuleCollider (height 2, never
+            // overridden) scaled with the transform, so its top sits at
+            // torso local y + (collider height / 2) * scale y. For the
+            // built NPC: 0.45 + (2 * 0.5) * 0.45 = 0.9, right at the
+            // head sphere's lower edge (head bottom 0.7, centre 1.0).
+            CapsuleCollider torsoCollider = torso.GetComponent<CapsuleCollider>();
+            float torsoColliderHeight = torsoCollider != null ? torsoCollider.height : 2f;
+            float neckRootLocalY = torso.localPosition.y
+                + torsoColliderHeight * 0.5f * torso.localScale.y;
+
+            // CharacterJoint.anchor is head-local; Unity scales the anchor
+            // with the transform (same reason limbs use TopAnchor), so the
+            // neck point is inverse-transformed through the head to land
+            // exactly there under the head's 0.6 scale.
+            Vector3 neckWorld = npcRoot.TransformPoint(
+                new Vector3(torso.localPosition.x, neckRootLocalY, torso.localPosition.z));
+            Vector3 neckAnchorLocal = head.InverseTransformPoint(neckWorld);
+
+            AddJoint(head.gameObject, rootRigidbody, neckAnchorLocal,
+                NeckSwingLimit1, NeckSwingLimit2, -NeckTwistLimit, NeckTwistLimit);
+            return headRb;
         }
 
         /// <summary>

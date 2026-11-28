@@ -209,11 +209,24 @@ namespace WhackySlappy.NPC
         [SerializeField] private float m_npcHeight = 1.7f;    // feet to head-top
         [SerializeField] private float m_headHitHeight = 0.78f;  // head zone floor
         [SerializeField] private float m_lowHitHeight = 0.35f;   // trip zone ceiling
-        [SerializeField] private float m_headHitTorque = 2.5f;   // whiplash, x strength
+        // Root-spin fallback torque: m_headHitTorque is tuned for the
+        // heavy root (~2.1 kg); m_headWhiplashTorque is tuned for the
+        // light 0.5 kg physics head rigidbody (see m_headMass).
+        [SerializeField] private float m_headHitTorque = 2.5f;   // whiplash, x strength (root fallback)
+        [SerializeField] private float m_headWhiplashTorque = 0.1f; // whiplash on head rb (tuned for 0.5 kg head)
         [SerializeField] private float m_headHitKick = 0.3f;     // x impulse, limbs+root
         [SerializeField] private float m_lowHitFootKick = 0.5f;  // x impulse, at feet
         [SerializeField] private float m_lowHitTopple = 1.8f;    // topple, x strength
         [SerializeField] private float m_launchGravityGraceTime = 0.35f; // physics seconds
+
+        /// <summary>Mass (kg) of the physics head: the head child gets its
+        /// own Rigidbody jointed to the root at the neck point
+        /// (NpcBodyBuilder.AddHeadPhysics, swing 35 deg / twist 25 deg).
+        /// Kept light (0.5 vs root ~2.1) so the neck joint, the root
+        /// support capsule and the low centre of mass still hold the
+        /// standing height: the head's weight rides the joint into the
+        /// root, which the floor support already carries.</summary>
+        [SerializeField] private float m_headMass = 0.5f;
 
         /// <summary>Multiplier applied to the root rigidbody mass at Awake
         /// (base 1.5, so 2.1 at this default). A heavier NPC keeps more of
@@ -323,13 +336,24 @@ namespace WhackySlappy.NPC
 
         // Weight pass B: one-time (lazy) cache of every non-root Rigidbody
         // under this NPC — the 8 jointed limb bodies from
-        // NpcBodyBuilder.AddLimbs (the head child has no rigidbody). Built
-        // once at the first accepted hit or death, reused by every later
-        // hit, so the per-hit flail loop never allocates. Spawner
-        // recycling reuses the same GameObject and limbs, so the cache
-        // stays valid across ResetToWander.
+        // NpcBodyBuilder.AddLimbs plus the physics head's own Rigidbody
+        // (NpcBodyBuilder.AddHeadPhysics). Built once at the first
+        // accepted hit or death, reused by every later hit, so the per-hit
+        // flail loop never allocates. Spawner recycling reuses the same
+        // GameObject and limbs, so the cache stays valid across
+        // ResetToWander.
         private Rigidbody[] m_limbRbs;
         private bool m_limbCacheBuilt;
+
+        // Physics head: the head child's Rigidbody, jointed to the root at
+        // the neck by a CharacterJoint (set in Create(); hand-placed or
+        // prefab NPCs without one leave it null, and whiplash then falls
+        // back to the root). Its build-time local pose is captured for
+        // spawner recycling, which must not inherit whiplash velocity or
+        // a wound-up neck pose.
+        private Rigidbody m_headRb;
+        private Vector3 m_headHomeLocalPosition;
+        private Quaternion m_headHomeLocalRotation;
 
         /// <summary>Angle (deg) the chase heading swings around a blocked
         /// forward prop raycast and how long the detour holds; the probe
@@ -1461,10 +1485,11 @@ namespace WhackySlappy.NPC
 
         /// <summary>Weight pass B: lazily builds the one cached array of
         /// every Rigidbody under this NPC except the root — the 8 jointed
-        /// limb bodies from NpcBodyBuilder.AddLimbs (the head child has no
-        /// rigidbody and inherits the flail through its jointed
-        /// neighbours). Built once at the first accepted hit or death,
-        /// never per frame or per hit.</summary>
+        /// limb bodies from NpcBodyBuilder.AddLimbs plus the physics head
+        /// from NpcBodyBuilder.AddHeadPhysics (it has its own Rigidbody
+        /// since the neck-joint pass, so the head flails directly instead
+        /// of through its jointed neighbours). Built once at the first
+        /// accepted hit or death, never per frame or per hit.</summary>
         private Rigidbody[] GetLimbRbs()
         {
             if (!m_limbCacheBuilt)
@@ -1520,7 +1545,8 @@ namespace WhackySlappy.NPC
         /// <summary>Feedback A: zone accepted slaps by contact height over
         /// the feet (zone from ZoneForHeight, scales from WeightyHit).
         /// Whiplash is no longer head-only on/off: r.WhiplashScale (Head
-        /// 1.5, Torso 0.5, Legs 0) rides on m_headHitTorque at any height.
+        /// 1.5, Torso 0.5, Legs 0) rides m_headWhiplashTorque on the head
+        /// rb (m_headHitTorque on the root fallback) at any height.
         /// Head keeps a downward-flipped spin (tier SpinScale-scaled) and
         /// the limb/root kick, but the kick is now tier-gated (Launch
         /// only). Low: foot kick and topple scaled by r.FootKickScale and
@@ -1533,9 +1559,19 @@ namespace WhackySlappy.NPC
                 return;
 
             // Head snap (or torso half-nudge): extra topple past the
-            // baseline, no longer gated on head height alone.
-            m_rb.AddTorque(Vector3.Cross(Vector3.up, impulse / mag)
-                * (strength * m_headHitTorque * r.WhiplashScale), ForceMode.Impulse);
+            // baseline, no longer gated on head height alone. Whiplash
+            // (r.WhiplashScale Head 1.5 / Torso 0.5 / Legs 0) rides the
+            // physics head's Rigidbody when this NPC has one: the neck
+            // joint lets the head whip while the torso only keeps the
+            // baseline spin from ApplyLimbHitReaction. Hand-placed or
+            // prefab NPCs without a head Rigidbody fall back to the old
+            // root-spin path.
+            Rigidbody whiplashTarget = m_headRb != null ? m_headRb : m_rb;
+            float whiplashTorque = m_headRb != null ? m_headWhiplashTorque
+                : m_headHitTorque;
+            whiplashTarget.WakeUp();
+            whiplashTarget.AddTorque(Vector3.Cross(Vector3.up, impulse / mag)
+                * (strength * whiplashTorque * r.WhiplashScale), ForceMode.Impulse);
 
             if (zone == HitZone.Head)
             {
@@ -1545,8 +1581,9 @@ namespace WhackySlappy.NPC
                     * (SillyPhysics.SpinTorque * strength * r.SpinScale);
                 spin.y = -Mathf.Abs(spin.y);
                 m_rb.AddTorque(spin, ForceMode.Impulse);
-                // No head Rigidbody: kick limbs and root along the impulse.
-                // Only Launch-tier cracks snap the clown around.
+                // The physics head is in the limb cache, so the kick
+                // swings the head itself too. Only Launch-tier cracks
+                // snap the clown around.
                 if (r.Tier == HitTier.Launch)
                 {
                     Vector3 kick = impulse * m_headHitKick;
@@ -1929,6 +1966,18 @@ namespace WhackySlappy.NPC
                 m_face.ResetToIdle();
             m_rb.linearVelocity = Vector3.zero;
             m_rb.angularVelocity = Vector3.zero;
+            // Physics head: a recycled NPC must not inherit whiplash
+            // velocity or a wound-up neck pose; snap the head back to the
+            // local pose captured at build (null-guarded: hand-placed or
+            // prefab NPCs have no physics head).
+            if (m_headRb != null)
+            {
+                m_headRb.WakeUp();
+                m_headRb.linearVelocity = Vector3.zero;
+                m_headRb.angularVelocity = Vector3.zero;
+                m_headRb.transform.localPosition = m_headHomeLocalPosition;
+                m_headRb.transform.localRotation = m_headHomeLocalRotation;
+            }
             transform.rotation = Quaternion.identity;
 
             // Silly physics: clear hang time and any live squash pulse so a
@@ -2038,6 +2087,26 @@ namespace WhackySlappy.NPC
             // collision-ignore matrix; it stays collider-free afterwards.
             NpcFace face = NpcFace.Build(go.transform, head.transform, headMat);
 
+            // Rule-10 re-derivation for the physics head: NpcFace.Build
+            // parents the Face to the head's PARENT (so the head's 0.6
+            // scale never shrinks the parts) at the head's local centre —
+            // it would hang in mid-air once the head whips on its neck
+            // joint. Reparent the Face onto the head itself: the head
+            // pivot is the sphere centre, so the local position is zero,
+            // and dividing out the head's local scale keeps the parts at
+            // their original world size (shoulders/hips/neck joints ride
+            // the torso root and need no change).
+            if (face != null)
+            {
+                Transform headT = head.transform;
+                face.transform.SetParent(headT, false);
+                face.transform.localPosition = Vector3.zero;
+                face.transform.localRotation = Quaternion.identity;
+                Vector3 headScale = headT.localScale;
+                face.transform.localScale = new Vector3(
+                    1f / headScale.x, 1f / headScale.y, 1f / headScale.z);
+            }
+
             // Plan A4: snap feet to y=0 on spawn. The foot level sits
             // kFeetBelowRoot below the pivot (the legs reach there, the
             // short torso no longer does), so raise the pivot exactly that
@@ -2056,6 +2125,26 @@ namespace WhackySlappy.NPC
             controller.SetTorso(capsule);
             controller.m_supportCollider = support;
             controller.SetFace(face);
+
+            // Physics head: give the head child its own Rigidbody and
+            // neck CharacterJoint to the root (NpcBodyBuilder.AddHead-
+            // Physics). Called after AddLimbs, whose pairwise collider-
+            // ignore pass (GetComponentsInChildren<Collider>) already
+            // includes the head collider created above, so the head never
+            // self-collides with the torso, support capsule or limbs once
+            // it is its own body; after the controller exists so the
+            // serialized m_headMass is read; and after the Face
+            // reparenting above, so the face rides the head through the
+            // joint. The root support collider and low centre of mass
+            // (unchanged) keep the standing height — the 0.5 kg head
+            // weight rides the neck joint into the root.
+            controller.m_headRb = NpcBodyBuilder.AddHeadPhysics(
+                go.transform, head.transform, rb, body.transform, controller.m_headMass);
+            if (controller.m_headRb != null)
+            {
+                controller.m_headHomeLocalPosition = head.transform.localPosition;
+                controller.m_headHomeLocalRotation = head.transform.localRotation;
+            }
 
             // Plan A1: set center of mass after controller is created.
             controller.ApplyLowCenterOfMass();
