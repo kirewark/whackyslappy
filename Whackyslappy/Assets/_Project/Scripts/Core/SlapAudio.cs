@@ -58,6 +58,14 @@ namespace WhackySlappy.Core
         [SerializeField] private float m_realClipMaxPitch = 1.08f;
         [SerializeField] private float m_realClipVolumeFloor = 0.35f;
 
+        [Header("NPC Yelp Limiter (retunes NpcVoice)")]
+        // Root cause 3: NpcVoice dropped ouches in pile-ons at 3 yelps/s
+        // and a 0.12 s gap. NpcVoice is a static helper and cannot show
+        // [SerializeField] fields, so SlapAudio owns the tuning and
+        // copies these into NpcVoice's statics in Awake.
+        [SerializeField] private int m_maxYelpsPerSecond = 6;
+        [SerializeField] private float m_yelpMinGapSeconds = 0.08f;
+
         [Header("Spatial Rolloff")]
         // Unity defaults (min 1 / max 500) barely attenuate distant sounds.
         // maxDistance is also the hard-silence point of the custom curve.
@@ -464,6 +472,8 @@ namespace WhackySlappy.Core
             s_minDistance = m_minDistance;
             s_maxDistance = m_maxDistance;
             s_sillyLayerWithRealClips = m_sillyLayerWithRealClips;
+            NpcVoice.MinGapSeconds = m_yelpMinGapSeconds;
+            NpcVoice.MaxYelpsPerWindow = m_maxYelpsPerSecond;
             FillRealSlapClips();
             EnsureAllClips();
 
@@ -479,6 +489,35 @@ namespace WhackySlappy.Core
                     s_sourcePool.Add(src);
                 }
             }
+        }
+
+        /// <summary>
+        /// Low-pitched body thud for an NPC launched by a slap hitting
+        /// the ground, and for an NPC swing impact. Root cause 2: these
+        /// landings and strikes were silent. Reuses the procedural Slap
+        /// kit clip pitched hard down (no new SoundBank entry) through
+        /// the same pooled, fully-spatial source path as PlayClip.
+        /// Impact sounds play at the impact point (rule 18).
+        /// </summary>
+        /// <param name="position">World-space impact point.</param>
+        /// <param name="strength">Volume strength; 1.0 = full volume.</param>
+        public static void PlayThud(Vector3 position, float strength)
+        {
+            EnsureClipForKind(SoundKind.Slap);
+
+            AudioClip clip = s_clips[(int)SoundKind.Slap];
+            if (clip == null) return;
+
+            AudioSource source = GetPooledSource();
+            if (source == null) return;
+
+            source.transform.position = position;
+            source.clip = clip;
+            source.volume = strength;
+            source.pitch = Random.Range(0.30f, 0.50f); // pitched-down thud
+            source.spatialBlend = 1f;
+            source.Play();
+            TrackFollow(source, null);
         }
 
         // Bakes every kit clip once so the first slap does not hitch on

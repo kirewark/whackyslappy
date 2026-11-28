@@ -54,6 +54,17 @@ namespace WhackySlappy.Slap
                         var sweep = hand.AddComponent<LegSweep>();
                         sweep.InputReader = input;
                     }
+
+                    // SlapAudio must exist for its Awake to load the
+                    // SoundBank slap clips and pre-bake the kit; without
+                    // it SlapHand's Play statics fall back to procedural
+                    // bursts. Same attach pattern as LegSweep, guarded
+                    // against a second wiring pass.
+                    if (hand.GetComponent<SlapAudio>() == null)
+                    {
+                        hand.AddComponent<SlapAudio>();
+                    }
+
                     Destroy(gameObject);
                     return;
                 }

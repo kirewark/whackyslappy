@@ -10,13 +10,22 @@ namespace WhackySlappy.Core
 
     public static class NpcVoice
     {
-        private const float MinGapSeconds = 0.12f;
+        // Global yelp limiter. Root cause 3: 3 yelps/s with a 0.12 s gap
+        // dropped ouches during pile-ons; defaults are now 6 yelps/s and
+        // a 0.08 s gap. Mutable and public because NpcVoice is a static
+        // class and cannot show [SerializeField] fields in the Inspector:
+        // SlapAudio, which the bootstrap now always creates, owns the
+        // serialized tuning and copies it into these statics in Awake
+        // (the repo's serialized-into-static pattern).
+        public static float MinGapSeconds = 0.08f;
+        public static int MaxYelpsPerWindow = 6;
         private const float WindowSeconds = 1.0f;
-        private const int MaxYelpsPerWindow = 3;
 
         private static float s_nextAllowedTime;
         // Fixed-size ring buffer of recent yelp times: no per-call allocation.
-        private static readonly float[] s_recentTimes = new float[MaxYelpsPerWindow];
+        // Sized above the default cap (8 > 6) so a raised serialized cap
+        // is still fully windowed.
+        private static readonly float[] s_recentTimes = new float[8];
         private static int s_writeIndex;
 
         // Real Ouch clips from the SoundBank, loaded once lazily on the
@@ -156,6 +165,10 @@ namespace WhackySlappy.Core
         private static void ResetStatics()
         {
             s_nextAllowedTime = 0f;
+            // Tunables revert to defaults here; SlapAudio.Awake re-applies
+            // any serialized tuning after scene load.
+            MinGapSeconds = 0.08f;
+            MaxYelpsPerWindow = 6;
             for (int i = 0; i < s_recentTimes.Length; i++)
             {
                 s_recentTimes[i] = float.NegativeInfinity;

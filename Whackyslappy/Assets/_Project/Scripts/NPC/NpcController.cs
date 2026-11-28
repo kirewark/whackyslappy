@@ -797,6 +797,22 @@ namespace WhackySlappy.NPC
             {
                 if (contacts[i].normal.y > 0.5f)
                 {
+                    // Root cause 2: launch landings were silent. The
+                    // m_hangTimer guard above means this is a launched
+                    // NPC hitting the ground, not walking. Thud plays at
+                    // the contact point; the ouch yelps from the NPC's
+                    // own transform via the existing spatial helper
+                    // (rule 18: impact at the impact point, voice at
+                    // the NPC).
+                    float speed = m_rb != null ? m_rb.linearVelocity.magnitude : 0f;
+                    float impact = Mathf.Clamp01(speed / 15f);
+                    if (impact > 0.1f)
+                    {
+                        SlapAudio.PlayThud(contacts[i].point, impact);
+                        NpcVoice.Yelp(transform.position, impact,
+                            transform, m_voiceTier);
+                    }
+
                     m_hangTimer = 0f;
                     m_launchGravityGraceTimer = 0f; // landed: fall resumes
                     return;
@@ -1439,6 +1455,15 @@ namespace WhackySlappy.NPC
             {
                 StrikeLanded?.Invoke(this);
                 AnyStrikeLanded?.Invoke(this);
+
+                // Root cause 2: an NPC strike was silent. The swing
+                // impact thud plays at the NPC's striking side (its own
+                // transform position) and the ouch vocalises from the
+                // NPC transform through the existing spatial helper
+                // (rule 18: voice at the NPC).
+                SlapAudio.PlayThud(transform.position, 0.45f);
+                NpcVoice.Yelp(transform.position, 0.55f, transform,
+                    m_voiceTier);
             }
         }
 
