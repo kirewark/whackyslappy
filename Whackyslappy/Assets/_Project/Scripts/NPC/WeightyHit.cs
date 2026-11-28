@@ -1,0 +1,175 @@
+namespace WhackySlappy.NPC
+{
+    /// <summary>Reaction tier a hit falls into, derived from slap strength 0-1.</summary>
+    public enum HitTier
+    {
+        Reel,
+        Stagger,
+        Launch
+    }
+
+    /// <summary>Body zone the hit point lands in (same height-zone idea as
+    /// NpcController.ApplyHitHeightReaction).</summary>
+    public enum HitZone
+    {
+        Head,
+        Torso,
+        Legs
+    }
+
+    /// <summary>Scale factors one hit applies to an NPC's existing reaction:
+    /// the root impulse, its up component, spin, whiplash, foot kick and topple.</summary>
+    public struct HitResponse
+    {
+        public HitTier Tier;
+        public float ImpulseScale;
+        public float UpBias;
+        public float SpinScale;
+        public float WhiplashScale;
+        public float FootKickScale;
+        public float ToppleScale;
+    }
+
+    /// <summary>
+    /// Pure tuning helper (no Unity types, so EditMode tests can drive it) that
+    /// maps a hit's strength (clamped 0-1) and zone to a WeightyHit response.
+    /// ImpulseScale multiplies the root impulse SlapHand already applies; the
+    /// other scales multiply spin, whiplash, foot-kick and topple reactions.
+    /// Start values only — tune in playtests.
+    /// </summary>
+    public static class WeightyHit
+    {
+        // Tier borders on strength01 (half-open: < ReelMax is Reel, < StaggerMax is Stagger).
+        public const float ReelMax = 0.35f;
+        public const float StaggerMax = 0.70f;
+
+        // Base ImpulseScale lerps up within each tier; continuous across tier
+        // borders is not required, but each tier is monotonic and the cap holds.
+        public const float ReelImpulseMin = 0.25f;
+        public const float ReelImpulseMax = 0.40f;
+        public const float StaggerImpulseMin = 0.40f;
+        public const float StaggerImpulseMax = 0.60f;
+        public const float LaunchImpulseMin = 0.60f;
+        public const float LaunchImpulseMax = 0.85f;
+        public const float MaxImpulseScale = 0.85f;
+
+        // Base UpBias and SpinScale per tier.
+        public const float ReelUpBias = 0.0f;
+        public const float StaggerUpBias = 0.1f;
+        public const float LaunchUpBias = 0.3f;
+        public const float ReelSpinScale = 0.3f;
+        public const float StaggerSpinScale = 0.7f;
+        public const float LaunchSpinScale = 1.0f;
+
+        // Zone modifiers (start values).
+        public const float HeadWhiplashScale = 1.5f;
+        public const float TorsoWhiplashScale = 0.5f;
+        public const float LegsWhiplashScale = 0.0f;
+        public const float HeadSpinMultiplier = 1.2f;
+        public const float LegsSpinMultiplier = 0.6f;
+        public const float HeadImpulseMultiplier = 0.85f;
+        public const float LegsImpulseMultiplier = 0.7f;
+        public const float LegsUpBiasMultiplier = 0.5f;
+        public const float HeadFootKickScale = 0.0f;
+        public const float TorsoFootKickScale = 0.0f;
+        public const float LegsFootKickScale = 1.0f;
+        public const float HeadToppleScale = 0.0f;
+        public const float TorsoToppleScale = 0.0f;
+        public const float LegsToppleScale = 1.0f;
+
+        /// <summary>Maps a (clamped) strength 0-1 to its reaction tier.</summary>
+        public static HitTier TierFor(float strength01)
+        {
+            float s = Clamp01(strength01);
+            if (s < ReelMax)
+            {
+                return HitTier.Reel;
+            }
+            if (s < StaggerMax)
+            {
+                return HitTier.Stagger;
+            }
+            return HitTier.Launch;
+        }
+
+        /// <summary>Builds the full hit response for a strength and zone.</summary>
+        public static HitResponse Evaluate(float strength01, HitZone zone)
+        {
+            float s = Clamp01(strength01);
+            HitResponse r = new HitResponse();
+            r.Tier = TierFor(s);
+
+            switch (r.Tier)
+            {
+                case HitTier.Reel:
+                    r.ImpulseScale = Lerp(ReelImpulseMin, ReelImpulseMax, s / ReelMax);
+                    r.UpBias = ReelUpBias;
+                    r.SpinScale = ReelSpinScale;
+                    break;
+                case HitTier.Stagger:
+                    r.ImpulseScale = Lerp(StaggerImpulseMin, StaggerImpulseMax,
+                        (s - ReelMax) / (StaggerMax - ReelMax));
+                    r.UpBias = StaggerUpBias;
+                    r.SpinScale = StaggerSpinScale;
+                    break;
+                default:
+                    r.ImpulseScale = Lerp(LaunchImpulseMin, LaunchImpulseMax,
+                        (s - StaggerMax) / (1.0f - StaggerMax));
+                    r.UpBias = LaunchUpBias;
+                    r.SpinScale = LaunchSpinScale;
+                    break;
+            }
+
+            switch (zone)
+            {
+                case HitZone.Head:
+                    r.WhiplashScale = HeadWhiplashScale;
+                    r.SpinScale *= HeadSpinMultiplier;
+                    r.ImpulseScale *= HeadImpulseMultiplier;
+                    r.FootKickScale = HeadFootKickScale;
+                    r.ToppleScale = HeadToppleScale;
+                    break;
+                case HitZone.Legs:
+                    r.WhiplashScale = LegsWhiplashScale;
+                    r.SpinScale *= LegsSpinMultiplier;
+                    r.ImpulseScale *= LegsImpulseMultiplier;
+                    r.UpBias *= LegsUpBiasMultiplier;
+                    r.FootKickScale = LegsFootKickScale;
+                    r.ToppleScale = LegsToppleScale;
+                    break;
+                default: // Torso: baseline impulse, half whiplash, no kick or topple.
+                    r.WhiplashScale = TorsoWhiplashScale;
+                    r.FootKickScale = TorsoFootKickScale;
+                    r.ToppleScale = TorsoToppleScale;
+                    break;
+            }
+
+            // Zone multipliers can only lower the impulse, but clamp again so
+            // the 0.85 cap holds even if tuning constants change.
+            if (r.ImpulseScale > MaxImpulseScale)
+            {
+                r.ImpulseScale = MaxImpulseScale;
+            }
+            return r;
+        }
+
+        private static float Clamp01(float v)
+        {
+            if (v < 0.0f)
+            {
+                return 0.0f;
+            }
+            if (v > 1.0f)
+            {
+                return 1.0f;
+            }
+            return v;
+        }
+
+        private static float Lerp(float a, float b, float t)
+        {
+            float ct = Clamp01(t);
+            return a + (b - a) * ct;
+        }
+    }
+}

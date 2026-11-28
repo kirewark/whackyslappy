@@ -1,0 +1,142 @@
+using NUnit.Framework;
+using WhackySlappy.NPC;
+
+namespace WhackySlappy.Tests.EditMode
+{
+    /// <summary>
+    /// Pure-logic EditMode tests for the WeightyHit tuning helper: tier
+    /// borders, input clamping, impulse monotonicity and cap, and the
+    /// zone-specific response ordering. Only static methods are touched:
+    /// no scene, no GameObjects.
+    /// </summary>
+    public class WeightyHitTests
+    {
+        [Test]
+        public void TierForUsesHalfOpenTierBorders()
+        {
+            Assert.That(WeightyHit.TierFor(0.0f), Is.EqualTo(HitTier.Reel));
+            Assert.That(WeightyHit.TierFor(0.34999f), Is.EqualTo(HitTier.Reel));
+            Assert.That(WeightyHit.TierFor(WeightyHit.ReelMax), Is.EqualTo(HitTier.Stagger));
+            Assert.That(WeightyHit.TierFor(0.69999f), Is.EqualTo(HitTier.Stagger));
+            Assert.That(WeightyHit.TierFor(WeightyHit.StaggerMax), Is.EqualTo(HitTier.Launch));
+            Assert.That(WeightyHit.TierFor(1.0f), Is.EqualTo(HitTier.Launch));
+        }
+
+        [Test]
+        public void TierBordersMatchDeclaredConstants()
+        {
+            Assert.That(WeightyHit.ReelMax, Is.EqualTo(0.35f).Within(1e-5f));
+            Assert.That(WeightyHit.StaggerMax, Is.EqualTo(0.70f).Within(1e-5f));
+        }
+
+        [Test]
+        public void OutOfRangeStrengthIsClampedNotRejected()
+        {
+            HitResponse low = WeightyHit.Evaluate(-0.5f, HitZone.Torso);
+            HitResponse zero = WeightyHit.Evaluate(0.0f, HitZone.Torso);
+            Assert.That(low.Tier, Is.EqualTo(HitTier.Reel));
+            Assert.That(low.ImpulseScale, Is.EqualTo(zero.ImpulseScale));
+            Assert.That(low.UpBias, Is.EqualTo(zero.UpBias));
+            Assert.That(low.SpinScale, Is.EqualTo(zero.SpinScale));
+
+            HitResponse high = WeightyHit.Evaluate(1.5f, HitZone.Legs);
+            HitResponse one = WeightyHit.Evaluate(1.0f, HitZone.Legs);
+            Assert.That(high.Tier, Is.EqualTo(HitTier.Launch));
+            Assert.That(high.ImpulseScale, Is.EqualTo(one.ImpulseScale));
+            Assert.That(high.UpBias, Is.EqualTo(one.UpBias));
+            Assert.That(high.SpinScale, Is.EqualTo(one.SpinScale));
+        }
+
+        [Test]
+        public void ImpulseScaleRisesMonotonicallyWithinEachTier()
+        {
+            HitZone[] zones = { HitZone.Head, HitZone.Torso, HitZone.Legs };
+            float[][] samples =
+            {
+                new[] { 0.0f, 0.1f, 0.2f, 0.3f, 0.34999f },  // inside Reel
+                new[] { 0.35f, 0.45f, 0.55f, 0.65f, 0.69999f },  // inside Stagger
+                new[] { 0.70f, 0.8f, 0.9f, 0.95f, 1.0f },  // inside Launch
+            };
+            foreach (HitZone zone in zones)
+            {
+                foreach (float[] strengths in samples)
+                {
+                    AssertIncreasingImpulse(zone, strengths);
+                }
+            }
+        }
+
+        [Test]
+        public void ImpulseScaleNeverExceedsCap()
+        {
+            HitZone[] zones = { HitZone.Head, HitZone.Torso, HitZone.Legs };
+            float[] strengths = { -3.0f, 0.0f, 0.17f, 0.35f, 0.52f, 0.70f, 0.85f, 1.0f, 4.0f };
+            foreach (HitZone zone in zones)
+            {
+                foreach (float s in strengths)
+                {
+                    Assert.That(WeightyHit.Evaluate(s, zone).ImpulseScale,
+                        Is.LessThanOrEqualTo(WeightyHit.MaxImpulseScale),
+                        zone + " at strength " + s);
+                }
+            }
+            Assert.That(WeightyHit.MaxImpulseScale, Is.EqualTo(0.85f).Within(1e-5f));
+        }
+
+        [Test]
+        public void WhiplashOrderIsHeadStrongestThenTorsoThenLegs()
+        {
+            HitResponse head = WeightyHit.Evaluate(0.5f, HitZone.Head);
+            HitResponse torso = WeightyHit.Evaluate(0.5f, HitZone.Torso);
+            HitResponse legs = WeightyHit.Evaluate(0.5f, HitZone.Legs);
+            Assert.That(head.WhiplashScale, Is.GreaterThan(torso.WhiplashScale));
+            Assert.That(torso.WhiplashScale, Is.GreaterThan(legs.WhiplashScale));
+            Assert.That(legs.WhiplashScale, Is.EqualTo(0.0f));
+        }
+
+        [Test]
+        public void ToppleAndFootKickOnlyFireOnLegsZone()
+        {
+            Assert.That(WeightyHit.Evaluate(0.5f, HitZone.Legs).ToppleScale, Is.GreaterThan(0.0f));
+            Assert.That(WeightyHit.Evaluate(0.5f, HitZone.Legs).FootKickScale, Is.GreaterThan(0.0f));
+            Assert.That(WeightyHit.Evaluate(0.5f, HitZone.Head).ToppleScale, Is.EqualTo(0.0f));
+            Assert.That(WeightyHit.Evaluate(0.5f, HitZone.Head).FootKickScale, Is.EqualTo(0.0f));
+            Assert.That(WeightyHit.Evaluate(0.5f, HitZone.Torso).ToppleScale, Is.EqualTo(0.0f));
+            Assert.That(WeightyHit.Evaluate(0.5f, HitZone.Torso).FootKickScale, Is.EqualTo(0.0f));
+        }
+
+        [Test]
+        public void ZoneMultipliersShapeSpinUpBiasAndImpulse()
+        {
+            // Launch tier at strength 1: base Spin 1.0, UpBias 0.3, Impulse 0.85.
+            Assert.That(WeightyHit.Evaluate(1.0f, HitZone.Head).SpinScale,
+                Is.EqualTo(1.2f).Within(1e-5f));
+            Assert.That(WeightyHit.Evaluate(1.0f, HitZone.Torso).SpinScale,
+                Is.EqualTo(1.0f).Within(1e-5f));
+            Assert.That(WeightyHit.Evaluate(1.0f, HitZone.Legs).SpinScale,
+                Is.EqualTo(0.6f).Within(1e-5f));
+            Assert.That(WeightyHit.Evaluate(1.0f, HitZone.Legs).UpBias,
+                Is.EqualTo(0.15f).Within(1e-5f));
+            Assert.That(WeightyHit.Evaluate(1.0f, HitZone.Torso).UpBias,
+                Is.EqualTo(0.3f).Within(1e-5f));
+            Assert.That(WeightyHit.Evaluate(1.0f, HitZone.Head).ImpulseScale,
+                Is.EqualTo(0.85f * 0.85f).Within(1e-5f));
+            Assert.That(WeightyHit.Evaluate(1.0f, HitZone.Legs).ImpulseScale,
+                Is.EqualTo(0.85f * 0.7f).Within(1e-5f));
+            // Reel has no up bias at all.
+            Assert.That(WeightyHit.Evaluate(0.2f, HitZone.Torso).UpBias, Is.EqualTo(0.0f));
+        }
+
+        private static void AssertIncreasingImpulse(HitZone zone, float[] strengths)
+        {
+            float previous = WeightyHit.Evaluate(strengths[0], zone).ImpulseScale;
+            for (int i = 1; i < strengths.Length; i++)
+            {
+                float current = WeightyHit.Evaluate(strengths[i], zone).ImpulseScale;
+                Assert.That(current, Is.GreaterThan(previous),
+                    zone + " between " + strengths[i - 1] + " and " + strengths[i]);
+                previous = current;
+            }
+        }
+    }
+}

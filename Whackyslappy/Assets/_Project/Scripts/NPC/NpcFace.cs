@@ -63,6 +63,12 @@ namespace WhackySlappy.NPC
         /// Builds the face as a unit-scale 'Face' child of the head's parent
         /// (the NPC root), placed at the head centre, so head scaling never
         /// distorts the parts. Colliders are destroyed: these are visual only.
+        /// NOTE: NpcController.Create reparents the Face onto the head
+        /// itself right after Build (zeroing the local position and
+        /// dividing out the head's local scale) so the face rides the head
+        /// through the neck joint instead of hanging where the head used to
+        /// be; the parent-at-Build choice only keeps the parts at full size
+        /// during construction.
         /// </summary>
         public static NpcFace Build(Transform npcRoot, Transform head, Material baseMaterial)
         {
