@@ -215,6 +215,17 @@ namespace WhackySlappy.NPC
         [SerializeField] private float m_lowHitTopple = 1.8f;    // topple, x strength
         [SerializeField] private float m_launchGravityGraceTime = 0.35f; // physics seconds
 
+        /// <summary>Multiplier applied to the root rigidbody mass at Awake
+        /// (base 1.5, so 2.1 at this default). A heavier NPC keeps more of
+        /// its own inertia while WeightyHit trims the effective launch
+        /// impulse, which is what makes hits read as heavy. Limb
+        /// rigidbodies (NpcBodyBuilder: arms 0.15, legs 0.25) are left
+        /// unchanged, so raising the root from 1.5 to 2.1 CHANGES the
+        /// limb-to-root mass ratio (e.g. leg 0.25 vs root 1.5 -> 2.1):
+        /// the limbs end up relatively lighter and flail more freely
+        /// against the heavier root.</summary>
+        [SerializeField] private float m_npcMassScale = 1.4f;
+
         /// <summary>Angular damping used at spawn and in every non-Tumbling
         /// state (0.5f, the old value kept as a field so the Tumbling raise
         /// below can restore it on state change). Linear damping (0.1f) is
@@ -437,7 +448,8 @@ namespace WhackySlappy.NPC
         private void Awake()
         {
             m_rb = GetComponent<Rigidbody>();
-            m_rb.mass = 1.5f;
+            // Heavier NPC (weighty hits): base 1.5 * m_npcMassScale.
+            m_rb.mass = 1.5f * m_npcMassScale;
             m_rb.linearDamping = 0.1f;
             m_rb.angularDamping = m_spawnAngularDamping; // 0.5f; raised only while Tumbling
             m_rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
@@ -901,12 +913,20 @@ namespace WhackySlappy.NPC
                 OnSlapped(hit.Impulse, hit.Point);
                 if (accepted)
                 {
-                    ApplyLaunchReaction(hit.Impulse, hit.Strength);
+                    // WeightyHit pass: map the hit height to the same zones
+                    // the height reactions already use (no duplicated
+                    // thresholds), then let hit strength pick the tier —
+                    // slow swings reel, fast swings launch.
+                    HitZone zone = ZoneForHeight(hit.Point);
+                    HitResponse r = WeightyHit.Evaluate(hit.Strength, zone);
+                    ApplyWeightyHitCorrection(in hit, r);
+                    ApplyLaunchReaction(hit.Impulse, hit.Strength, r);
                     // Weight pass B: flail the limbs and kick a topple
                     // spin onto the root (see ApplyLimbHitReaction).
                     ApplyLimbHitReaction(in hit);
-                    // Feedback A: height-zoned reaction atop the baseline.
-                    ApplyHitHeightReaction(hit.Point, hit.Impulse, hit.Strength);
+                    // Feedback A: height-zoned reaction atop the baseline,
+                    // now tier- and zone-scaled through WeightyHit.
+                    ApplyHitHeightReaction(hit.Impulse, hit.Strength, zone, r);
 
                     // Feedback B: upward slap -> suspend the tumble-gravity
                     // bonus and hold hang >= 0.25 s while the grace runs.
@@ -1008,11 +1028,12 @@ namespace WhackySlappy.NPC
 
         /// <summary>
         /// Extra reaction applied after a slap launch impulse is in the body:
-        /// random-axis spin torque scaled by SillyPhysics.SpinTorque and hit
-        /// strength, a hang-time window reducing this NPC's gravity, and a
+        /// random-axis spin torque scaled by SillyPhysics.SpinTorque, hit
+        /// strength and the WeightyHit tier's SpinScale (Reel 0.3 .. Launch
+        /// 1.0), a hang-time window reducing this NPC's gravity, and a
         /// squash-and-stretch pulse. Does nothing at Silliness 0.
         /// </summary>
-        private void ApplyLaunchReaction(Vector3 impulse, float strength)
+        private void ApplyLaunchReaction(Vector3 impulse, float strength, in HitResponse r)
         {
             float spinTorque = SillyPhysics.SpinTorque;
             float hang = SillyPhysics.HangTimeSeconds;
@@ -1021,10 +1042,11 @@ namespace WhackySlappy.NPC
 
             strength = Mathf.Clamp01(strength);
 
-            // Random-axis spin, scaled by spin torque and hit strength.
+            // Random-axis spin, scaled by spin torque, hit strength and the
+            // tier SpinScale so slow swings barely rotate the body.
             if (spinTorque > 0f && strength > 0f)
-                m_rb.AddTorque(Random.onUnitSphere * (spinTorque * strength),
-                    ForceMode.Impulse);
+                m_rb.AddTorque(Random.onUnitSphere
+                    * (spinTorque * strength * r.SpinScale), ForceMode.Impulse);
 
             // Hang-time window: gravity partially cancelled for
             // HangTimeSeconds of physics ticks (countdown in FixedUpdate).
@@ -1455,50 +1477,100 @@ namespace WhackySlappy.NPC
             return m_limbRbs;
         }
 
+        /// <summary>Maps a contact point to a WeightyHit reaction zone from
+        /// the existing height thresholds (m_headHitHeight / m_lowHitHeight)
+        /// — the one place those zone boundaries are read; the height
+        /// reaction below branches on the returned zone instead.</summary>
+        private HitZone ZoneForHeight(Vector3 point)
+        {
+            float feetY = m_rb.position.y - m_feetHalfHeight;
+            float h = Mathf.InverseLerp(feetY, feetY + m_npcHeight, point.y);
+            if (h >= m_headHitHeight)
+                return HitZone.Head;
+            if (h < m_lowHitHeight)
+                return HitZone.Legs;
+            return HitZone.Torso;
+        }
+
+        /// <summary>WeightyHit: corrects the root impulse the hand already
+        /// applied (NpcController runs after SlapHand). A counter-impulse of
+        /// (ImpulseScale - 1) x raw leaves an effective root impulse of
+        /// ImpulseScale x raw (0.175..0.85 by tier and zone): slow swings
+        /// reel the NPC in place, fast swings still launch it. UpBias adds
+        /// an upward launch component scaled by the same impulse magnitude
+        /// the hand scales its launch with.</summary>
+        private void ApplyWeightyHitCorrection(in SlapHitInfo hit, in HitResponse r)
+        {
+            float mag = hit.Impulse.magnitude;
+            if (mag <= 1e-6f)
+                return;
+
+            m_rb.WakeUp();
+            // Applied at the contact point, not the COM: SlapHand applied
+            // the raw impulse with AddForceAtPosition at hit.Point, so the
+            // counter-impulse must act there too to cancel the angular part
+            // of the surplus as well as the linear part (sign is already
+            // negative when ImpulseScale < 1, so it subtracts).
+            m_rb.AddForceAtPosition(hit.Impulse * (r.ImpulseScale - 1f),
+                hit.Point, ForceMode.Impulse);
+            if (r.UpBias > 0f)
+                m_rb.AddForce(Vector3.up * (r.UpBias * mag), ForceMode.Impulse);
+        }
+
         /// <summary>Feedback A: zone accepted slaps by contact height over
-        /// the feet. Head: whiplash torque + downward-flipped spin +
-        /// limb/root kick (head has no Rigidbody). Mid: baseline. Low:
-        /// foot kick at the feet + topple; needs a horizontal impulse.</summary>
-        private void ApplyHitHeightReaction(Vector3 point, Vector3 impulse, float strength)
+        /// the feet (zone from ZoneForHeight, scales from WeightyHit).
+        /// Whiplash is no longer head-only on/off: r.WhiplashScale (Head
+        /// 1.5, Torso 0.5, Legs 0) rides on m_headHitTorque at any height.
+        /// Head keeps a downward-flipped spin (tier SpinScale-scaled) and
+        /// the limb/root kick, but the kick is now tier-gated (Launch
+        /// only). Low: foot kick and topple scaled by r.FootKickScale and
+        /// r.ToppleScale; needs a horizontal impulse.</summary>
+        private void ApplyHitHeightReaction(Vector3 impulse, float strength,
+            HitZone zone, in HitResponse r)
         {
             float mag = impulse.magnitude;
             if (mag <= 1e-6f)
                 return;
 
-            float feetY = m_rb.position.y - m_feetHalfHeight;
-            float h = Mathf.InverseLerp(feetY, feetY + m_npcHeight, point.y);
+            // Head snap (or torso half-nudge): extra topple past the
+            // baseline, no longer gated on head height alone.
+            m_rb.AddTorque(Vector3.Cross(Vector3.up, impulse / mag)
+                * (strength * m_headHitTorque * r.WhiplashScale), ForceMode.Impulse);
 
-            if (h >= m_headHitHeight)
+            if (zone == HitZone.Head)
             {
-                // Head snap: extra topple past the baseline.
-                m_rb.AddTorque(Vector3.Cross(Vector3.up, impulse / mag)
-                    * (strength * m_headHitTorque), ForceMode.Impulse);
-                // Downward-flipped spin adds to the baseline spin.
-                Vector3 spin = Random.onUnitSphere * (SillyPhysics.SpinTorque * strength);
+                // Downward-flipped spin adds to the baseline spin, now
+                // tier-scaled so Reel-tier head hits barely whirl.
+                Vector3 spin = Random.onUnitSphere
+                    * (SillyPhysics.SpinTorque * strength * r.SpinScale);
                 spin.y = -Mathf.Abs(spin.y);
                 m_rb.AddTorque(spin, ForceMode.Impulse);
                 // No head Rigidbody: kick limbs and root along the impulse.
-                Vector3 kick = impulse * m_headHitKick;
-                Rigidbody[] limbs = GetLimbRbs();
-                for (int i = 0; i < limbs.Length; i++)
+                // Only Launch-tier cracks snap the clown around.
+                if (r.Tier == HitTier.Launch)
                 {
-                    if (limbs[i] == null || limbs[i].isKinematic)
-                        continue;
-                    limbs[i].AddForce(kick, ForceMode.Impulse);
+                    Vector3 kick = impulse * m_headHitKick;
+                    Rigidbody[] limbs = GetLimbRbs();
+                    for (int i = 0; i < limbs.Length; i++)
+                    {
+                        if (limbs[i] == null || limbs[i].isKinematic)
+                            continue;
+                        limbs[i].AddForce(kick, ForceMode.Impulse);
+                    }
+                    m_rb.AddForce(kick, ForceMode.Impulse);
                 }
-                m_rb.AddForce(kick, ForceMode.Impulse);
             }
-            else if (h < m_lowHitHeight)
+            else if (zone == HitZone.Legs)
             {
                 // Leg trip: kick the feet out, then topple along the impact.
                 Vector3 dirH = new Vector3(impulse.x, 0f, impulse.z);
                 if (dirH.sqrMagnitude <= 1e-12f)
                     return;
                 dirH.Normalize();
-                m_rb.AddForceAtPosition(dirH * (mag * m_lowHitFootKick),
+                m_rb.AddForceAtPosition(dirH * (mag * m_lowHitFootKick * r.FootKickScale),
                     m_rb.position - Vector3.up * m_feetHalfHeight, ForceMode.Impulse);
                 m_rb.AddTorque(Vector3.Cross(Vector3.up, dirH)
-                    * (strength * m_lowHitTopple), ForceMode.Impulse);
+                    * (strength * m_lowHitTopple * r.ToppleScale), ForceMode.Impulse);
             }
         }
 
