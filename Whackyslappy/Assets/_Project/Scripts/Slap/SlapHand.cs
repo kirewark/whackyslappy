@@ -23,7 +23,9 @@ namespace WhackySlappy.Slap
         [SerializeField] private bool m_contactRefine = true;
 
         [SerializeField] private float m_forceMultiplier = 1.5f;
-        [SerializeField] private float m_maxImpulse = 30f;
+        // Lowered 30 -> 20 (one third) after the playtest that launched
+        // NPCs 10-15 m; m_minImpulse kept so slow swings still nudge.
+        [SerializeField] private float m_maxImpulse = 20f;
 
         // -------------------------------------------------------------------------
         // Tuning: impulse direction (Plan B1)

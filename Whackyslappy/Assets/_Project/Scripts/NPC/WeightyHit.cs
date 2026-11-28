@@ -43,20 +43,28 @@ namespace WhackySlappy.NPC
         public const float ReelMax = 0.35f;
         public const float StaggerMax = 0.70f;
 
-        // Base ImpulseScale lerps up within each tier; continuous across tier
-        // borders is not required, but each tier is monotonic and the cap holds.
-        public const float ReelImpulseMin = 0.25f;
-        public const float ReelImpulseMax = 0.40f;
-        public const float StaggerImpulseMin = 0.40f;
-        public const float StaggerImpulseMax = 0.60f;
-        public const float LaunchImpulseMin = 0.60f;
-        public const float LaunchImpulseMax = 0.85f;
-        public const float MaxImpulseScale = 0.85f;
+        // Base ImpulseScale lerps up within each tier. The bands are monotonic
+        // AND contiguous: Reel's top equals Stagger's bottom, Stagger's top
+        // equals Launch's bottom, so root impulse never drops when strength
+        // crosses a tier border. History: the 10-15 m launch playtest lowered
+        // Launch's top 0.85 -> 0.45, and a later pass found the bands
+        // overlapping (Reel 0.25-0.40 vs Stagger 0.25-0.35: a light hit
+        // out-impulsed a mid one), fixed here to Reel 0.15-0.25,
+        // Stagger 0.25-0.35, Launch 0.35-0.45 with cap 0.45.
+        public const float ReelImpulseMin = 0.15f;    // Reel band 0.15-0.25
+        public const float ReelImpulseMax = 0.25f;    // == StaggerImpulseMin (contiguous)
+        public const float StaggerImpulseMin = 0.25f; // Stagger band 0.25-0.35
+        public const float StaggerImpulseMax = 0.35f; // == LaunchImpulseMin (contiguous)
+        public const float LaunchImpulseMin = 0.35f;  // Launch band 0.35-0.45
+        public const float LaunchImpulseMax = 0.45f;  // top of the whole ladder
+        public const float MaxImpulseScale = 0.45f;   // absolute cap, == LaunchImpulseMax
 
-        // Base UpBias and SpinScale per tier.
+        // Base UpBias and SpinScale per tier. Launch UpBias lowered
+        // 0.3 -> 0.15 after the 10-15 m launch playtest (halves the
+        // upward launch component; Stagger/Reel unchanged).
         public const float ReelUpBias = 0.0f;
         public const float StaggerUpBias = 0.1f;
-        public const float LaunchUpBias = 0.3f;
+        public const float LaunchUpBias = 0.15f;
         public const float ReelSpinScale = 0.3f;
         public const float StaggerSpinScale = 0.7f;
         public const float LaunchSpinScale = 1.0f;
@@ -145,7 +153,7 @@ namespace WhackySlappy.NPC
             }
 
             // Zone multipliers can only lower the impulse, but clamp again so
-            // the 0.85 cap holds even if tuning constants change.
+            // the MaxImpulseScale cap holds even if tuning constants change.
             if (r.ImpulseScale > MaxImpulseScale)
             {
                 r.ImpulseScale = MaxImpulseScale;
