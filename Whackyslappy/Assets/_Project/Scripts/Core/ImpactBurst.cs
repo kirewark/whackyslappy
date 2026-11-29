@@ -38,8 +38,8 @@ namespace WhackySlappy.Core
         private const int RingIndex = StarCount;
 
         private const float BurstLife = 0.35f;
-        private const float StarTravelMin = 0.45f;
-        private const float StarTravelMax = 0.85f;
+        private const float StarTravelMin = 0.30f;
+        private const float StarTravelMax = 0.55f;
         private const float StarSpinMin = 360f;
         private const float StarSpinMax = 720f;
         private const float StarEndScale = 0.02f;
@@ -47,20 +47,20 @@ namespace WhackySlappy.Core
         private const float RingGrowTime = 0.3f;
         // The ring mesh keeps outer radius 0.5 (diameter 1 m), so a
         // localScale of d is a d-metre-wide ring. The star mesh's outer
-        // radius is now 0.30, so the same d gives a 0.6d-metre star.
-        private const float RingStartDiameter = 0.25f;
-        private const float RingFullDiameter = 1.1f;
+        // radius is now 0.18, so the same d gives a 0.36d-metre star.
+        private const float RingStartDiameter = 0.15f;
+        private const float RingFullDiameter = 0.60f;
 
-        private const float DustRise = 0.15f;
-        private const float DustSizeMin = 0.08f;
-        private const float DustSizeMax = 0.22f;
+        private const float DustRise = 0.10f;
+        private const float DustSizeMin = 0.06f;
+        private const float DustSizeMax = 0.14f;
         // Dust reaches full size after 60% of the life, then shrinks
         // to nothing by the end (the only fade rule that exists).
         private const float DustGrowCut = 0.6f;
 
         // Star mesh: 5 points in the XY plane, 10 outline verts.
-        private const float StarOuter = 0.30f;
-        private const float StarInner = 0.13f;
+        private const float StarOuter = 0.18f;
+        private const float StarInner = 0.08f;
         // Ring mesh: flat annulus.
         private const int RingSegments = 16;
         private const float RingOuter = 0.5f;
