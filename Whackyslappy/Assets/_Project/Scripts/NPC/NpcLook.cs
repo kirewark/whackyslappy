@@ -50,8 +50,9 @@ namespace WhackySlappy.NPC
 
         /// <summary>
         /// Advances the cast by one NPC: shirts cycle mod 8, skins step
-        /// once every two NPCs mod 4, hats cycle mod 4. The hat colour is
-        /// the shirt darkened 30%, the same value AddHat paints with.
+        /// once every two NPCs mod 4, hats cycle mod 4. The returned hat
+        /// colour is the shirt darkened 30%, while AddHat paints each hat
+        /// with the shirt lerped 55% toward white.
         /// </summary>
         public static void Next(out Color shirt, out Color skin, out Color hat, out int hatIndex)
         {

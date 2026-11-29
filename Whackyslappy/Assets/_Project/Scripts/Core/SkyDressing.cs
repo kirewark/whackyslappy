@@ -4,8 +4,8 @@ using UnityEngine.Rendering;
 namespace WhackySlappy.Core
 {
     /// <summary>
-    /// Dresses the empty sky over the park: eight seeded cloud clusters
-    /// (flat-lump spheres) on a 120..190 m ring at 60..90 m height.
+    /// Dresses the empty sky over the park: ten seeded cloud clusters
+    /// (flat-lump spheres) on a 120..190 m ring at 52..76 m height.
     /// Purely visual: every collider is destroyed, shadows are
     /// off, and the layer is Environment, so nothing here can be
     /// slapped, raycast-hit, or shadow the arena.
@@ -27,21 +27,21 @@ namespace WhackySlappy.Core
     public static class SkyDressing
     {
         private const int Seed = 9137;
-        private const int ClusterCount = 8;
+        private const int ClusterCount = 10;
         // rng.Next(3, 6) -> 3..5 spheres per cluster.
         private const int SpheresMin = 3;
         private const int SpheresMaxExclusive = 6;
         private const float CloudRingMin = 120f;
         private const float CloudRingMax = 190f;
-        private const float CloudYMin = 60f;
-        private const float CloudYMax = 90f;
+        private const float CloudYMin = 52f;
+        private const float CloudYMax = 76f;
         // 105 m of photo-camera clearance plus the 8 m lump reach.
         private const float ClusterCenterClearance = 113f;
         private const float LumpOffsetRange = 8f;
 
         // One cloud colour for all clusters (one CombineInto colour
         // bucket -> one merged chunk).
-        private static readonly Color CloudColor = new Color(0.96f, 0.97f, 0.98f);
+        private static readonly Color CloudColor = new Color(1f, 1f, 0.99f);
 
         public static void Build(GameObject parent)
         {
@@ -93,12 +93,12 @@ namespace WhackySlappy.Core
                         Range(rng, -LumpOffsetRange, LumpOffsetRange),
                         Range(rng, -LumpOffsetRange, LumpOffsetRange),
                         Range(rng, -LumpOffsetRange, LumpOffsetRange));
-                    // Wide, thin lumps: a sphere scaled flat reads as a
-                    // cloud puff instead of a balloon.
+                    // Wide but round-ish lumps: tall enough to catch
+                    // light on their tops (rounder, less pancake).
                     lump.transform.localScale = new Vector3(
                         Range(rng, 12f, 26f),
-                        Range(rng, 5f, 9f),
-                        Range(rng, 10f, 18f));
+                        Range(rng, 4f, 7f),
+                        Range(rng, 12f, 22f));
                     lump.layer = GameLayers.Environment;
 
                     MeshRenderer lumpRenderer = lump.GetComponent<MeshRenderer>();

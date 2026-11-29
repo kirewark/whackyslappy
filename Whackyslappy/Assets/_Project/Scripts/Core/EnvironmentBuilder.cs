@@ -35,8 +35,12 @@ namespace WhackySlappy.Core
         private static readonly Color SkyColor = new Color(0.52f, 0.66f, 0.88f);
         private static readonly Color HorizonHaze = new Color(0.70f, 0.79f, 0.88f);
         private static readonly Color AmbientSky = new Color(0.46f, 0.56f, 0.70f);
-        private static readonly Color AmbientEquator = new Color(0.55f, 0.55f, 0.50f);
-        private static readonly Color AmbientGround = new Color(0.28f, 0.25f, 0.22f);
+        // Ambient trilight: ground bounce is a PALE BLUE-GREY, not the
+        // old warm brown — the old dark warm ground colour made cloud
+        // undersides, NPC chins and fence-rail undersides read mud-brown.
+        // Equator neutral, sky unchanged.
+        private static readonly Color AmbientEquator = new Color(0.60f, 0.61f, 0.60f);
+        private static readonly Color AmbientGround = new Color(0.46f, 0.49f, 0.52f);
         private static readonly Color SunColor = new Color(1.0f, 0.92f, 0.80f);
         private static readonly Color GrassLightGreen = new Color(0.45f, 0.70f, 0.30f);
         private static readonly Color GrassDarkGreen = new Color(0.38f, 0.62f, 0.26f);
