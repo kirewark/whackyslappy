@@ -14,8 +14,9 @@ portfolio/
 
 ## Hosting requirements (read this before deploying)
 
-This folder is a **local preview**, not a deployment target: `portfolio/game/` is a snapshot
-kept for checking frames and the page, refreshed only when new preview images are wanted.
+This folder is the orchestrator's **own preview**: `portfolio/game/` is a snapshot refreshed
+whenever the agent wants new frames to look at. The owner plays the main-line build instead and
+supplies feedback and screenshots, so this folder is never a deployment target.
 The live site loads the game from `/games/whackyslappy/` on the web VM, deployed from a
 GitHub Release. See `../DEPLOY.md` for the topology and the release flow.
 

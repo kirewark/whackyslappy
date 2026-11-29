@@ -26,11 +26,15 @@ The live site loads the game from `/games/whackyslappy/`, deployed from a GitHub
    `Build/` and `TemplateData/` sit under the served root.
 4. Caddy adds the headers — `portfolio/deploy/Caddyfile.example` is the snippet.
 
-## portfolio/ is a preview, not a deploy target
+## portfolio/ is the orchestrator's own preview folder
 
-`portfolio/` exists so a frame set and the page can be checked locally. Its `game/` folder is
-a **snapshot**, not a mirror of `main`: refresh it only when new preview frames or screenshots
-are wanted, otherwise it silently drifts and bloats the repository history.
+`portfolio/` exists so the agent (orchestrator) can put frames on screen and check them
+locally. The owner does not use it: he plays the main-line build and gives feedback, and pulls
+screenshots himself when a write-up needs them.
+
+So `portfolio/game/` is a **snapshot**, refreshed whenever the orchestrator wants new frames to
+look at — not per build, not per merge, and never on a schedule. Left alone it drifts, which is
+fine and intended; it is a viewing aid, not a deployment artefact.
 
 ```bash
 cd portfolio && python3 serve_gz.py    # http://127.0.0.1:8766/
