@@ -29,7 +29,7 @@ namespace WhackySlappy.Core
         private const float kPunchAmount = 0.18f;
         private static readonly Color kOutline = new Color(0f, 0f, 0f, 1f);
         private static readonly Color kComboFace = new Color(1f, 0.85f, 0.25f);
-        private static readonly Color kPlaqueTint = new Color(0f, 0f, 0f, 0.35f);
+        private static readonly Color kPlaqueTint = new Color(0f, 0f, 0f, 0.6f);
 
         /// <summary>
         /// Score source. The bootstrap adds this component by itself, so

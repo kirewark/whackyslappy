@@ -12,7 +12,7 @@ namespace WhackySlappy.Core
         [SerializeField] private int m_taglineFontSize = 22;
         [SerializeField] private int m_hintFontSize = 24;
         [SerializeField] private int m_controlsFontSize = 15;
-        [SerializeField, Range(0f, 1f)] private float m_dimAlpha = 0.35f;
+        [SerializeField, Range(0f, 1f)] private float m_dimAlpha = 0.45f;
 
         // Poster look: a lower full-screen dim plus a centred dark
         // plaque, so the arena stays visible around the title block.
@@ -21,7 +21,7 @@ namespace WhackySlappy.Core
         private const float kPlaqueTop = 0.22f;    // fraction of screen height
         private static readonly Color kOutline = new Color(0f, 0f, 0f, 0.85f);
         private static readonly Color kTaglineFace = new Color(1f, 0.85f, 0.4f);
-        private static readonly Color kPlaqueTint = new Color(0f, 0f, 0f, 0.45f);
+        private static readonly Color kPlaqueTint = new Color(0f, 0f, 0f, 0.6f);
 
         // Keys verified against PlayerInputReader bindings and README controls.
         private const string kTitle = "WHACKYSLAPPY";

@@ -107,7 +107,22 @@ namespace WhackySlappy.Core
         private Quaternion m_lastCamRot = Quaternion.identity;
         private int m_nextBurst;
 
+        /// <summary>
+        /// Builds the hidden host and its pool without showing a burst, so
+        /// the first real slap never pays construction cost mid-swing.
+        /// </summary>
+        public static void WarmUp()
+        {
+            EnsureHost();
+        }
+
         public static void Spawn(Vector3 point, float strength)
+        {
+            EnsureHost();
+            s_host.SpawnBurst(point, strength);
+        }
+
+        private static void EnsureHost()
         {
             if (s_host == null)
             {
@@ -115,7 +130,6 @@ namespace WhackySlappy.Core
                 host.hideFlags = HideFlags.HideAndDontSave;
                 s_host = host.AddComponent<ImpactBurst>();
             }
-            s_host.SpawnBurst(point, strength);
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

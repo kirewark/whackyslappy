@@ -69,9 +69,11 @@ namespace WhackySlappy.NPC
         /// coloured with the shirt darkened 30%. Parts are parented to the
         /// head so the hat rides the head's whiplash through the neck
         /// joint. Sizes are world metres; the head's 0.6 localScale is
-        /// compensated here. Brims sit at head-local y 0.50 (the head's
-        /// local radius) and no part dips below local y 0.45; the whole
-        /// hat stays within 0.36 m of world height.
+        /// compensated here. Brims and rims sit at head-local y 0.50-0.53
+        /// and are wider than the 0.6 m head, with part bases overlapping the
+        /// scalp, so a hat reads as a hat instead of a saucer floating on the
+        /// crown. The tallest variant (top hat) reaches 0.63 m of world
+        /// height above the head centre.
         /// </summary>
         public static void AddHat(Transform head, Color shirt, int hatIndex)
         {
@@ -79,33 +81,33 @@ namespace WhackySlappy.NPC
 
             switch (hatIndex)
             {
-                case 0: // Flat cap: squashed dome, brim pushed 0.09 m forward (+z).
+                case 0: // Flat cap: squashed dome, brim pushed 0.08 m forward (+z).
                     AddSpherePart(head, "HatCapDome",
                         new Vector3(0f, 0.52f, 0f),
-                        new Vector3(0.34f, 0.10f, 0.34f), hatColour);
+                        new Vector3(0.62f, 0.22f, 0.62f), hatColour);
                     AddCylinderPart(head, "HatCapBrim",
-                        new Vector3(0f, 0.50f, 0.09f / HeadLocalScale),
-                        0.30f, 0.03f, hatColour);
+                        new Vector3(0f, 0.50f, 0.08f / HeadLocalScale),
+                        0.74f, 0.04f, hatColour);
                     break;
                 case 1: // Top hat: tall crown, wide flat brim.
                     AddCylinderPart(head, "HatTopCrown",
-                        new Vector3(0f, 0.66f, 0f), 0.26f, 0.26f, hatColour);
+                        new Vector3(0f, 0.72f, 0f), 0.52f, 0.40f, hatColour);
                     AddCylinderPart(head, "HatTopBrim",
-                        new Vector3(0f, 0.51f, 0f), 0.38f, 0.03f, hatColour);
+                        new Vector3(0f, 0.50f, 0f), 0.78f, 0.05f, hatColour);
                     break;
                 case 2: // Bucket: straight cylinder with a thinner wide rim.
                     AddCylinderPart(head, "HatBucketBody",
-                        new Vector3(0f, 0.62f, 0f), 0.28f, 0.22f, hatColour);
+                        new Vector3(0f, 0.66f, 0f), 0.56f, 0.30f, hatColour);
                     AddCylinderPart(head, "HatBucketRim",
-                        new Vector3(0f, 0.53f, 0f), 0.32f, 0.04f, hatColour);
+                        new Vector3(0f, 0.53f, 0f), 0.66f, 0.06f, hatColour);
                     break;
                 default: // 3: Beanie: squashed dome with a pom on top.
                     AddSpherePart(head, "HatBeanieDome",
-                        new Vector3(0f, 0.55f, 0f),
-                        new Vector3(0.30f, 0.14f, 0.30f), hatColour);
+                        new Vector3(0f, 0.54f, 0f),
+                        new Vector3(0.60f, 0.24f, 0.60f), hatColour);
                     AddSpherePart(head, "HatBeaniePom",
-                        new Vector3(0f, 0.66f, 0f),
-                        new Vector3(0.07f, 0.07f, 0.07f), hatColour);
+                        new Vector3(0f, 0.70f, 0f),
+                        new Vector3(0.12f, 0.12f, 0.12f), hatColour);
                     break;
             }
         }
