@@ -14,23 +14,23 @@ portfolio/
 
 ## Hosting requirements (read this before deploying)
 
-The Unity build is produced with **compression on and decompression fallback off** — a
-deliberate owner decision, not an oversight. `game/Build/*.data.gz`, `*.wasm.gz` and
-`*.framework.js.gz` are gzip streams that the server must send with a matching
-`Content-Encoding: gzip` header. A host that serves the raw `.gz` bytes without that header
-fails with a load error in the browser.
+This folder is a **local preview**, not a deployment target: `portfolio/game/` is a snapshot
+kept for checking frames and the page, refreshed only when new preview images are wanted.
+The live site loads the game from `/games/whackyslappy/` on the web VM, deployed from a
+GitHub Release. See `../DEPLOY.md` for the topology and the release flow.
 
-So the package must go on a host where the header can be set:
+Locally the folder needs the same header the real server sends, which is what
+`serve_gz.py` provides:
 
-- **nginx** — copy `deploy/nginx-whacky.conf` into the server block (it is a drop-in
-  `location /` for this folder). This is the tested path: the LAN staging server uses the
-  same rule.
-- **Apache** — add `AddEncoding gzip .gz` in the directory's `.htaccess`.
-- **S3/CloudFront** — set `Content-Encoding: gzip` metadata on the three `Build/*.gz` objects.
-- **GitHub Pages / plain drag-and-drop hosts** — will not work as-is. That is the price of
-  keeping fallback off; do not file it as a bug.
+```bash
+cd portfolio && python3 serve_gz.py     # then open http://127.0.0.1:8766/
+```
 
-`serve_gz.py` in this folder is the same rule for local preview.
+If you ever host this folder directly, Caddy is the tested path —
+`deploy/Caddyfile.example` sends `Content-Encoding: gzip` plus `Content-Type: application/wasm`
+on the three Unity streams. GitHub Pages and plain drag-and-drop hosts cannot set those
+headers and will fail to load the game; that is the price of keeping Decompression Fallback
+off, and it is a decision, not a bug.
 
 ## Where the files come from
 

@@ -1,0 +1,32 @@
+# Caddy snippet for serving the WhackySlappy WebGL build.
+#
+# The build is Gzip-compressed with Decompression Fallback OFF (owner decision, kept).
+# Caddy already knows to send `Content-Encoding: gzip` for files it opens as gzip, but the
+# Unity streams need the right media type as well, or the loader rejects the wasm.
+# This block is the one that has been tested on VM 112 (production) and CT 111 (staging).
+#
+# Use: inside the site block that serves the game, add
+#
+#     import /etc/caddy/snippets/whackyslappy.caddy
+#
+# or paste the handle block directly. Point the root at wherever the release
+# unzips to; the layout under it is Build/, TemplateData/, index.html.
+
+@gz path /games/whackyslappy/Build/*.gz
+
+header @gz {
+	Content-Encoding gzip
+	Cache-Control "public, max-age=31536000, immutable"
+}
+
+# Unity's wasm stream must be labelled as wasm, not octet-stream.
+@wasm path /games/whackyslappy/Build/*.wasm.gz
+header @wasm Content-Type application/wasm
+
+# The page, poster and screenshots are small and change with each release.
+@page path /games/whackyslappy/ /games/whackyslappy/index.html
+header @page Cache-Control "public, max-age=300"
+
+file_server {
+	root /var/www/games
+}
