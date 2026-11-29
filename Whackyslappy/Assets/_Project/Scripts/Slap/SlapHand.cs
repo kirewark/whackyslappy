@@ -368,7 +368,11 @@ namespace WhackySlappy.Slap
 
                     Vector3 contactPoint = RefineContactPoint(kvp.Key, kvp.Value, cur);
 
-                    rb.AddForceAtPosition(impulse, contactPoint, ForceMode.Impulse);
+                    // The hand does NOT apply the slap impulse: the NPC
+                    // owns it (NpcController.OnHit applies the WeightyHit-
+                    // scaled impulse at the contact point), so there is one
+                    // single application instead of apply-raw-then-
+                    // subtract-back, and cooldown-blocked hits get nothing.
                     // NPC colliders are child GameObjects; the ISlappable
                     // sits on the Rigidbody's root GO (same lookup as
                     // LegSweep).
@@ -377,6 +381,15 @@ namespace WhackySlappy.Slap
                     {
                         var hit = new SlapHitInfo(contactPoint, impulse, SlapKind.Slap, strength);
                         slappable.OnHit(in hit);
+                    }
+                    else
+                    {
+                        // No listener to take ownership (props on the NPC
+                        // layer without an NpcController): apply the raw
+                        // impulse so the hit still has an effect. WakeUp
+                        // first: AddForce on a sleeping body does nothing.
+                        rb.WakeUp();
+                        rb.AddForceAtPosition(impulse, contactPoint, ForceMode.Impulse);
                     }
 
                     m_lastHitPoint = contactPoint;
@@ -502,12 +515,23 @@ namespace WhackySlappy.Slap
                         $"DragHit: handSpeed={handSpeed:F1} m/s, impulseMag={impulseMag:F1}, "
                         + $"strength={strength:F2}");
 
-                rb.AddForceAtPosition(dragImpulse, contactPoint, ForceMode.Impulse);
+                // Same ownership as the swing path above: the hand does
+                // not apply the drag impulse — the NPC applies the
+                // WeightyHit-scaled version once inside OnHit.
                 var slappable = rb.GetComponent<ISlappable>();
                 if (slappable != null)
                 {
                     var hit = new SlapHitInfo(contactPoint, dragImpulse, SlapKind.Slap, strength);
                     slappable.OnHit(in hit);
+                }
+                else
+                {
+                    // No listener to take ownership (props on the NPC
+                    // layer without an NpcController): apply the raw
+                    // impulse so the hit still has an effect. WakeUp
+                    // first: AddForce on a sleeping body does nothing.
+                    rb.WakeUp();
+                    rb.AddForceAtPosition(dragImpulse, contactPoint, ForceMode.Impulse);
                 }
 
                 m_lastHitPoint = contactPoint;

@@ -35,6 +35,17 @@ namespace WhackySlappy.Core
         private static readonly AudioClip[][] s_tierClips = new AudioClip[3][];
         private static readonly int[] s_tierLast = { -1, -1, -1 };
 
+        // High-strength (Launch-tier) yelps may pick the bank's comedic
+        // Boing_* clips instead of a plain ouch: WeightyHit puts hits at
+        // strength >= 0.70 in the Launch tier and NpcController passes that
+        // same 0-1 strength into every Yelp call, so no extra plumbing is
+        // needed. Boing clips stay inside the tier pools as well, so this
+        // only biases Launch hits toward them.
+        public static float BoingMinStrength = 0.7f;
+        public static float BoingChanceOnLaunch = 0.5f;
+        private static readonly AudioClip[][] s_boingClips = new AudioClip[3][];
+        private static readonly int[] s_boingLast = { -1, -1, -1 };
+
         /// <summary>
         /// Play one NPC reaction/yelp sound, rate-limited globally.
         /// Pass the NPC's root Transform as follow so the sound travels
@@ -65,7 +76,7 @@ namespace WhackySlappy.Core
 
             // Prefer a real Ouch clip from the SoundBank; the procedural
             // kit below is the fallback when the bank is missing or empty.
-            AudioClip ouchClip = PickOuchClip(tier);
+            AudioClip ouchClip = PickOuchClip(tier, strength);
             float volume = Mathf.Lerp(0.4f, 1f, strength)
                          * Mathf.Lerp(0.6f, 1f, SillyPhysics.Silliness);
 
@@ -102,10 +113,11 @@ namespace WhackySlappy.Core
         }
 
         // Returns a random non-null Ouch clip, avoiding the same clip two
-        // times in a row when the bank has more than one. Loads the bank
+        // times in a row when the pool has more than one. Loads the bank
         // lazily once; returns null when no clips are available. The
-        // random-start scan allocates nothing.
-        private static AudioClip PickOuchClip(VoiceTier tier)
+        // random-start scan allocates nothing. High-strength (Launch-tier)
+        // hits bias toward the Boing_* bucket when it has clips.
+        private static AudioClip PickOuchClip(VoiceTier tier, float strength)
         {
             if (!s_ouchLoadAttempted)
             {
@@ -116,40 +128,62 @@ namespace WhackySlappy.Core
             }
 
             int tierIndex = (int)tier;
+
+            if (strength >= BoingMinStrength && Random.value < BoingChanceOnLaunch)
+            {
+                AudioClip boing = PickFromPool(s_boingClips[tierIndex], s_boingLast, tierIndex);
+                if (boing != null) return boing;
+            }
+
             AudioClip[] clips = s_tierClips[tierIndex];
             if (clips == null || clips.Length == 0) clips = s_ouchClips;
-            if (clips == null || clips.Length == 0) return null;
+            return PickFromPool(clips, s_tierLast, tierIndex);
+        }
 
-            int start = Random.Range(0, clips.Length);
-            for (int n = 0; n < clips.Length; n++)
+        // Random-start scan over one pool, avoiding the clip last picked from
+        // that pool when it holds more than one clip. Allocates nothing.
+        private static AudioClip PickFromPool(AudioClip[] pool, int[] lastPick, int poolIndex)
+        {
+            if (pool == null || pool.Length == 0) return null;
+
+            int start = Random.Range(0, pool.Length);
+            for (int n = 0; n < pool.Length; n++)
             {
-                int index = (start + n) % clips.Length;
-                AudioClip candidate = clips[index];
+                int index = (start + n) % pool.Length;
+                AudioClip candidate = pool[index];
                 if (candidate == null) continue;
-                if (index == s_tierLast[tierIndex] && clips.Length > 1) continue;
-                s_tierLast[tierIndex] = index;
+                if (index == lastPick[poolIndex] && pool.Length > 1) continue;
+                lastPick[poolIndex] = index;
                 return candidate;
             }
 
-            // Only one non-null clip exists (it matched s_tierLast):
+            // Only one non-null clip exists (it matched lastPick):
             // replay it rather than staying silent.
-            for (int n = 0; n < clips.Length; n++)
+            for (int n = 0; n < pool.Length; n++)
             {
-                if (clips[n] != null)
+                if (pool[n] != null)
                 {
-                    s_tierLast[tierIndex] = n;
-                    return clips[n];
+                    lastPick[poolIndex] = n;
+                    return pool[n];
                 }
             }
             return null;
         }
 
-        // Bucket the loaded clips once into the three tiers by name suffix.
+        // Bucket the loaded clips once into the three tiers by name suffix
+        // only — no hard-coded clip names, every bank clip lands in a tier.
+        // The bank's Boing_* clips additionally fill a per-tier comedic
+        // bucket used by high-strength yelps (still inside the tier pools).
         private static void BuildVoiceTiers()
         {
             if (s_ouchClips == null) return;
             List<AudioClip>[] buckets = new List<AudioClip>[3];
-            for (int t = 0; t < buckets.Length; t++) buckets[t] = new List<AudioClip>();
+            List<AudioClip>[] boingBuckets = new List<AudioClip>[3];
+            for (int t = 0; t < buckets.Length; t++)
+            {
+                buckets[t] = new List<AudioClip>();
+                boingBuckets[t] = new List<AudioClip>();
+            }
             foreach (AudioClip clip in s_ouchClips)
             {
                 if (clip == null) continue;
@@ -157,8 +191,16 @@ namespace WhackySlappy.Core
                 int t = name.EndsWith("_Low", System.StringComparison.Ordinal) ? 0
                       : name.EndsWith("_High", System.StringComparison.Ordinal) ? 2 : 1;
                 buckets[t].Add(clip);
+                if (name.StartsWith("Boing_", System.StringComparison.Ordinal))
+                {
+                    boingBuckets[t].Add(clip);
+                }
             }
-            for (int t = 0; t < buckets.Length; t++) s_tierClips[t] = buckets[t].ToArray();
+            for (int t = 0; t < buckets.Length; t++)
+            {
+                s_tierClips[t] = buckets[t].ToArray();
+                s_boingClips[t] = boingBuckets[t].ToArray();
+            }
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -177,7 +219,11 @@ namespace WhackySlappy.Core
             s_ouchClips = null;
             s_ouchLoadAttempted = false;
             System.Array.Clear(s_tierClips, 0, s_tierClips.Length);
+            System.Array.Clear(s_boingClips, 0, s_boingClips.Length);
             s_tierLast[0] = s_tierLast[1] = s_tierLast[2] = -1;
+            s_boingLast[0] = s_boingLast[1] = s_boingLast[2] = -1;
+            BoingMinStrength = 0.7f;
+            BoingChanceOnLaunch = 0.5f;
         }
     }
 }

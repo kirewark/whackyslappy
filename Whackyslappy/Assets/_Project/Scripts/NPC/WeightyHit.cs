@@ -33,8 +33,9 @@ namespace WhackySlappy.NPC
     /// <summary>
     /// Pure tuning helper (no Unity types, so EditMode tests can drive it) that
     /// maps a hit's strength (clamped 0-1) and zone to a WeightyHit response.
-    /// ImpulseScale multiplies the root impulse SlapHand already applies; the
-    /// other scales multiply spin, whiplash, foot-kick and topple reactions.
+    /// ImpulseScale multiplies the root impulse the hit receiver applies itself
+    /// (NpcController.ApplySlapImpulse — the slap deliverers never apply force);
+    /// the other scales multiply spin, whiplash, foot-kick and topple reactions.
     /// Start values only — tune in playtests.
     /// </summary>
     public static class WeightyHit
