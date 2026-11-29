@@ -27,7 +27,7 @@ namespace WhackySlappy.Core
         // allocates nothing per frame.
         private const float kPunchTime = 0.18f;
         private const float kPunchAmount = 0.18f;
-        private static readonly Color kOutline = new Color(0f, 0f, 0f, 0.85f);
+        private static readonly Color kOutline = new Color(0f, 0f, 0f, 1f);
         private static readonly Color kComboFace = new Color(1f, 0.85f, 0.25f);
         private static readonly Color kPlaqueTint = new Color(0f, 0f, 0f, 0.35f);
 
@@ -141,18 +141,18 @@ namespace WhackySlappy.Core
             }
 
             DrawOutlined(new Rect(x, y, m_panelWidth, m_scoreFontSize + 8f),
-                m_scoreText, m_scoreStyle, Color.white, kOutline, 2);
+                m_scoreText, m_scoreStyle, Color.white, kOutline, 3);
 
             y += m_scoreFontSize + m_lineGap;
             if (comboActive)
             {
                 DrawOutlined(new Rect(x, y, m_panelWidth, m_comboFontSize + 8f),
-                    m_comboText, m_comboStyle, kComboFace, kOutline, 1);
+                    m_comboText, m_comboStyle, kComboFace, kOutline, 2);
             }
 
             y += m_comboFontSize + m_lineGap;
             DrawOutlined(new Rect(x, y, m_panelWidth, m_killsFontSize + 8f),
-                m_killsText, m_killsStyle, Color.white, kOutline, 1);
+                m_killsText, m_killsStyle, Color.white, kOutline, 2);
         }
 
         /// <summary>Right-aligned label style built once from GUI.skin.</summary>

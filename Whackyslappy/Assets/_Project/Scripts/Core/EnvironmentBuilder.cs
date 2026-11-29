@@ -98,6 +98,7 @@ namespace WhackySlappy.Core
             CreatePathBorder(arenaRoot);
             GrassTufts.Build(arenaRoot, GraphicsQuality.Level);
             ArenaProps.Build(arenaRoot);
+            ArenaDressing.Build(arenaRoot);
             ParkHorizon.Build(arenaRoot);
 
             // Small NPC spawn house just outside the south floor edge;
