@@ -66,47 +66,49 @@ namespace WhackySlappy.NPC
 
         /// <summary>
         /// Adds one of four silly hats (hatIndex 0-3) on the physics head,
-        /// coloured with the shirt darkened 30%. Parts are parented to the
+        /// coloured a pastel tint of the shirt (lerped 55% toward white) so
+        /// the hat separates from the body colour. Parts are parented to the
         /// head so the hat rides the head's whiplash through the neck
         /// joint. Sizes are world metres; the head's 0.6 localScale is
-        /// compensated here. Brims and rims sit at head-local y 0.50-0.53
-        /// and are wider than the 0.6 m head, with part bases overlapping the
-        /// scalp, so a hat reads as a hat instead of a saucer floating on the
-        /// crown. The tallest variant (top hat) reaches 0.63 m of world
-        /// height above the head centre.
+        /// compensated here. Brims and rims sit low, at head-local y
+        /// 0.42-0.44 (below the head's 0.50 head-local radius) and are wider
+        /// than the 0.6 m head, so the brim visibly cuts into the skull and
+        /// a hat reads as a hat instead of a saucer floating on the crown.
+        /// The tallest variant (top hat) reaches 0.58 m of world height
+        /// above the head centre.
         /// </summary>
         public static void AddHat(Transform head, Color shirt, int hatIndex)
         {
-            Color hatColour = Darken(shirt);
+            Color hatColour = Color.Lerp(shirt, Color.white, 0.55f);
 
             switch (hatIndex)
             {
-                case 0: // Flat cap: squashed dome, brim pushed 0.08 m forward (+z).
+                case 0: // Flat cap: rounder dome, low brim pushed 0.08 m forward (+z).
                     AddSpherePart(head, "HatCapDome",
-                        new Vector3(0f, 0.52f, 0f),
-                        new Vector3(0.62f, 0.22f, 0.62f), hatColour);
+                        new Vector3(0f, 0.50f, 0f),
+                        new Vector3(0.62f, 0.34f, 0.62f), hatColour);
                     AddCylinderPart(head, "HatCapBrim",
-                        new Vector3(0f, 0.50f, 0.08f / HeadLocalScale),
+                        new Vector3(0f, 0.42f, 0.08f / HeadLocalScale),
                         0.74f, 0.04f, hatColour);
                     break;
-                case 1: // Top hat: tall crown, wide flat brim.
+                case 1: // Top hat: tall crown, brim low enough to cut into the skull.
                     AddCylinderPart(head, "HatTopCrown",
-                        new Vector3(0f, 0.72f, 0f), 0.52f, 0.40f, hatColour);
+                        new Vector3(0f, 0.66f, 0f), 0.52f, 0.36f, hatColour);
                     AddCylinderPart(head, "HatTopBrim",
-                        new Vector3(0f, 0.50f, 0f), 0.78f, 0.05f, hatColour);
+                        new Vector3(0f, 0.42f, 0f), 0.78f, 0.05f, hatColour);
                     break;
-                case 2: // Bucket: straight cylinder with a thinner wide rim.
+                case 2: // Bucket: straight cylinder with a low, slightly flared rim.
                     AddCylinderPart(head, "HatBucketBody",
-                        new Vector3(0f, 0.66f, 0f), 0.56f, 0.30f, hatColour);
+                        new Vector3(0f, 0.60f, 0f), 0.56f, 0.30f, hatColour);
                     AddCylinderPart(head, "HatBucketRim",
-                        new Vector3(0f, 0.53f, 0f), 0.66f, 0.06f, hatColour);
+                        new Vector3(0f, 0.44f, 0f), 0.66f, 0.06f, hatColour);
                     break;
-                default: // 3: Beanie: squashed dome with a pom on top.
+                default: // 3: Beanie: rounder dome pulled down onto the skull, pom on top.
                     AddSpherePart(head, "HatBeanieDome",
-                        new Vector3(0f, 0.54f, 0f),
-                        new Vector3(0.60f, 0.24f, 0.60f), hatColour);
+                        new Vector3(0f, 0.50f, 0f),
+                        new Vector3(0.60f, 0.30f, 0.60f), hatColour);
                     AddSpherePart(head, "HatBeaniePom",
-                        new Vector3(0f, 0.70f, 0f),
+                        new Vector3(0f, 0.68f, 0f),
                         new Vector3(0.12f, 0.12f, 0.12f), hatColour);
                     break;
             }
