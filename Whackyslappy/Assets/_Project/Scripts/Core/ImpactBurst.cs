@@ -406,12 +406,14 @@ namespace WhackySlappy.Core
             // Both windings share one vertex list, so RecalculateNormals
             // would sum each mirrored face pair to a zero-length normal
             // (a dark pop, exactly the sun-disc failure mode); pin flat
-            // +Z normals instead — the parts billboard toward the camera,
-            // so a fixed front normal keeps DefaultLit shading alive on
-            // the visible side.
+            // -Z normals instead. The parts billboard by copying the
+            // camera rotation, and a camera's +Z points AWAY from the
+            // viewer, so the face the player sees must carry -Z to be
+            // lit frontally by DefaultLit instead of back-lit (ambient
+            // only).
             Vector3[] norms = new Vector3[verts.Length];
             for (int i = 0; i < norms.Length; i++)
-                norms[i] = Vector3.forward;
+                norms[i] = Vector3.back;
             mesh.normals = norms;
             return mesh;
         }
@@ -460,12 +462,14 @@ namespace WhackySlappy.Core
             // Both windings share one vertex list, so RecalculateNormals
             // would sum each mirrored face pair to a zero-length normal
             // (a dark pop, exactly the sun-disc failure mode); pin flat
-            // +Z normals instead — the parts billboard toward the camera,
-            // so a fixed front normal keeps DefaultLit shading alive on
-            // the visible side.
+            // -Z normals instead. The parts billboard by copying the
+            // camera rotation, and a camera's +Z points AWAY from the
+            // viewer, so the face the player sees must carry -Z to be
+            // lit frontally by DefaultLit instead of back-lit (ambient
+            // only).
             Vector3[] norms = new Vector3[verts.Length];
             for (int i = 0; i < norms.Length; i++)
-                norms[i] = Vector3.forward;
+                norms[i] = Vector3.back;
             mesh.normals = norms;
             return mesh;
         }
