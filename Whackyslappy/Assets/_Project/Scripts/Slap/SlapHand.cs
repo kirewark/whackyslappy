@@ -27,6 +27,18 @@ namespace WhackySlappy.Slap
         // NPCs 10-15 m; m_minImpulse kept so slow swings still nudge.
         [SerializeField] private float m_maxImpulse = 20f;
 
+        // Mouse-look retune: the old strength window (m_maxImpulse -
+        // m_minImpulse) saturated strength = 1 at ~17 m/s hand speed, so
+        // ordinary mouse flicks already reached the Launch tier (>= 0.80).
+        // The strength normalisation now spans m_strengthRangeScale times
+        // that window and the curve is bent down mid-range (power > 1), so
+        // normal flicks land in Reel/Stagger and only a very fast whip
+        // reaches Launch. m_min/m_maxImpulse themselves stay untouched:
+        // they clamp the APPLIED impulse and its launch-distance playtest
+        // tuning; only the speed -> strength tier mapping changes here.
+        [SerializeField] private float m_strengthRangeScale = 2f;
+        [SerializeField] private float m_strengthPower = 1.6f;
+
         // -------------------------------------------------------------------------
         // Tuning: impulse direction (Plan B1)
         // -------------------------------------------------------------------------
@@ -332,7 +344,13 @@ namespace WhackySlappy.Slap
                     // Silliness = 0, keeping the old numbers exactly.
                     float rawMagnitude =
                         magnitude * m_forceMultiplier * SillyPhysics.ImpulseMultiplier;
-                    float strength = Mathf.Clamp01((rawMagnitude - m_minImpulse) / (m_maxImpulse - m_minImpulse));
+                    // Wider normalisation window + power curve: a normal
+                    // mouse flick lands in Reel/Stagger, Launch needs a
+                    // very fast whip (see the m_strength* fields above).
+                    float strength = Mathf.Clamp01(
+                        (rawMagnitude - m_minImpulse) /
+                        ((m_maxImpulse - m_minImpulse) * m_strengthRangeScale));
+                    strength = Mathf.Pow(strength, m_strengthPower);
 
                     Vector3 impulse = Vector3.zero;
                     if (magnitude > 0.0001f)
@@ -486,7 +504,9 @@ namespace WhackySlappy.Slap
                 float rawMagnitude =
                     handSpeed * m_dragImpulsePerSpeed * SillyPhysics.ImpulseMultiplier;
                 float strength = Mathf.Clamp01(
-                    (rawMagnitude - m_minImpulse) / (m_maxImpulse - m_minImpulse));
+                    (rawMagnitude - m_minImpulse) /
+                    ((m_maxImpulse - m_minImpulse) * m_strengthRangeScale));
+                strength = Mathf.Pow(strength, m_strengthPower);
                 strength = Mathf.Max(strength, 0.25f);
 
                 Vector3 dir =

@@ -48,6 +48,11 @@ namespace WhackySlappy.Core
         private const float FencePostH = 1.1f;
         private const float FenceRailThick = 0.08f;
         private const float FenceRailDepth = 0.18f;
+        // Doorway kept clear in the +Z fence run: the spawn house's black
+        // door sits at x = 0, z = FloorHalf, so the +Z fence stops short at
+        // |x| = FenceDoorGapHalf (user-specified 1.8 m half-width) instead
+        // of running across the doorway.
+        private const float FenceDoorGapHalf = 1.8f;
         private const float TreeFenceClear = 3f;
         // Widest canopy: foliage scale tops out at 3.2 m, so 1.6 m half
         // width plus stacking jitter.
@@ -104,10 +109,17 @@ namespace WhackySlappy.Core
             {
                 bool alongX = side < 2;
                 float linePos = (side % 2 == 0 ? 1f : -1f) * half;
+                bool doorGap = side == 0; // +Z run fronts the spawn-house door
 
                 for (int p = 0; p < posts; p++)
                 {
                     float along = -half + pad + p * FencePostSpacing;
+                    // Doorway kept clear (post half-width margin so no post
+                    // edge pokes into the gap).
+                    if (doorGap &&
+                        Mathf.Abs(along) <= FenceDoorGapHalf + FencePostW * 0.5f)
+                        continue;
+
                     Vector3 pos = alongX
                         ? new Vector3(along, FencePostH * 0.5f, linePos)
                         : new Vector3(linePos, FencePostH * 0.5f, along);
@@ -126,22 +138,47 @@ namespace WhackySlappy.Core
                 for (int r = 0; r < 2; r++)
                 {
                     float railY = 0.4f + r * 0.45f;
-                    var rail = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                    rail.name = "FenceRail_" + side + "_" + r;
-                    rail.transform.SetParent(parent, false);
-                    rail.transform.position = alongX
-                        ? new Vector3(0f, railY, linePos)
-                        : new Vector3(linePos, railY, 0f);
-                    // Cube primitives are 1 unit per axis, so the scale IS
-                    // the size: length spans the whole side.
-                    rail.transform.localScale = alongX
-                        ? new Vector3(2f * half, FenceRailThick, FenceRailDepth)
-                        : new Vector3(FenceRailDepth, FenceRailThick, 2f * half);
-                    RemoveCollider(rail);
-                    DisableShadow(rail);
-                    Tint(rail, FenceDark);
+                    if (!doorGap)
+                    {
+                        AddFenceRail(parent, "FenceRail_" + side + "_" + r,
+                            alongX
+                                ? new Vector3(0f, railY, linePos)
+                                : new Vector3(linePos, railY, 0f),
+                            alongX
+                                ? new Vector3(2f * half, FenceRailThick, FenceRailDepth)
+                                : new Vector3(FenceRailDepth, FenceRailThick, 2f * half));
+                        continue;
+                    }
+
+                    // Door side: two shorter rails stop at the gap edge so
+                    // nothing crosses the doorway.
+                    for (int seg = 0; seg < 2; seg++)
+                    {
+                        float from = seg == 0 ? -half : FenceDoorGapHalf;
+                        float to = seg == 0 ? -FenceDoorGapHalf : half;
+                        AddFenceRail(parent,
+                            "FenceRail_" + side + "_" + r + "_" + seg,
+                            new Vector3((from + to) * 0.5f, railY, linePos),
+                            new Vector3(to - from, FenceRailThick, FenceRailDepth));
+                    }
                 }
             }
+        }
+
+        /// <summary>One fence rail cube: collider destroyed, shadows off,
+        /// dark brown — decoration only (PlayerBlocker walls block).</summary>
+        private static void AddFenceRail(Transform parent, string name,
+            Vector3 position, Vector3 scale)
+        {
+            // Cube primitives are 1 unit per axis, so the scale IS the size.
+            var rail = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            rail.name = name;
+            rail.transform.SetParent(parent, false);
+            rail.transform.position = position;
+            rail.transform.localScale = scale;
+            RemoveCollider(rail);
+            DisableShadow(rail);
+            Tint(rail, FenceDark);
         }
 
         /// <summary>
