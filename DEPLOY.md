@@ -17,11 +17,21 @@ JavaScript decompressor. That is the whole reason fallback stays off.
 
 ## Release flow
 
-The live site loads the game from `/games/whackyslappy/`, deployed from a GitHub Release:
+The live site loads the game from `/games/whackyslappy/`, deployed from a GitHub Release.
+
+**Releases are created only by release.yml (AI gate); agents never push tags or create releases.**
+
+The gate runs after each green `ci` run on `main`, reuses that run's `webgl-<sha>` artifact,
+reviews it, and creates the tag and release with a provenance attestation. VM 112 deploys only
+releases signed by that workflow, so a hand-made release is rejected there. A hand-made `v0.1.0`
+tag would also block the gate's first run — the gate's first release *is* `v0.1.0`, and it needs
+the owner's approval.
+
+So the only steps that belong to an agent are: keep `main` green, and if the gate opens an issue
+labelled `ai-review`, fix it on a branch like any other task — never by editing `.github/`.
 
 1. CI builds `webgl-<sha>` on every push (lint → test → build-webgl → staging → screenshots).
-2. Cut a release from the green commit and attach the built player (the `webgl-<sha>`
-   artifact, which unpacks to `WebGL/`).
+2. `release.yml` gates a green `main` run and publishes the tag + release + attestation.
 3. On the web VM, the release is unpacked so that `/games/whackyslappy/index.html`,
    `Build/` and `TemplateData/` sit under the served root.
 4. Caddy adds the headers — `portfolio/deploy/Caddyfile.example` is the snippet.
