@@ -7,9 +7,14 @@ namespace WhackySlappy.NPC
     /// <summary>
     /// Curated look for spawned NPCs. Instead of random per-channel colours
     /// (which produced garish pinks), a static counter walks NPCs through a
-    /// fixed cast of shirts, skins and four hat shapes. Hats are visual
-    /// only: they are parented to the physics head with their colliders
-    /// destroyed, so they never take part in slaps or physics.
+    /// fixed cast of shirts, cartoon head colours and four hat shapes.
+    /// Heads use a candy palette that never reads as human skin. Only 3
+    /// of every 5 cast NPCs wear a hat, and the shape cycles across
+    /// hatted NPCs only. Hats start visual-only: they hang off a "Hat"
+    /// root under the physics head with their colliders destroyed, so a
+    /// worn hat never takes part in slaps or physics — NpcController
+    /// stores the root AddHat returns and DetachHat rips it off as a
+    /// physics prop when the NPC is slapped or killed.
     /// </summary>
     public static class NpcLook
     {
@@ -30,38 +35,52 @@ namespace WhackySlappy.NPC
             new Color(0.35f, 0.85f, 0.85f), // cyan
         };
 
+        // Cartoon head palette, deliberately no human skin tones (the
+        // old peach/brown set read as real people, not monsters). The
+        // assignment rule is unchanged: skin steps once every two NPCs.
         private static readonly Color[] Skins =
         {
-            new Color(0.98f, 0.82f, 0.68f),
-            new Color(0.85f, 0.65f, 0.48f),
-            new Color(0.62f, 0.44f, 0.30f),
-            new Color(0.45f, 0.30f, 0.22f),
+            new Color(0.75f, 0.88f, 1.00f), // sky
+            new Color(0.72f, 0.98f, 0.82f), // mint
+            new Color(0.90f, 0.78f, 1.00f), // lilac
+            new Color(1.00f, 0.80f, 0.88f), // bubblegum
         };
 
         // Static counters leak across play sessions (AGENTS rule 21), so
-        // this resets at SubsystemRegistration.
+        // these reset at SubsystemRegistration. s_hattedIndex counts only
+        // hatted NPCs, so the hat shape cycles across hatted NPCs and
+        // two consecutive hatted NPCs never share a shape.
         private static int s_index;
+        private static int s_hattedIndex;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetCounter()
         {
             s_index = 0;
+            s_hattedIndex = 0;
         }
 
         /// <summary>
         /// Advances the cast by one NPC: shirts cycle mod 8, skins step
-        /// once every two NPCs mod 4, hats cycle mod 4. The returned hat
-        /// colour is the shirt darkened 30%, while AddHat paints each hat
-        /// with the shirt lerped 55% toward white.
+        /// once every two NPCs mod 4. hasHat is derived from the same
+        /// cast index — 3 of every 5 NPCs (the 0, 1 and 3 slots of the
+        /// 5-cycle) wear a hat. hatIndex cycles 0..3 across HATTED NPCs
+        /// only (separate counter), so consecutive hatted NPCs get
+        /// different shapes; it is unused when hasHat is false. The
+        /// returned hat colour is the shirt darkened 30%, while AddHat
+        /// paints each hat with the shirt lerped 55% toward white.
         /// </summary>
-        public static void Next(out Color shirt, out Color skin, out Color hat, out int hatIndex)
+        public static void Next(out Color shirt, out Color skin, out Color hat, out int hatIndex, out bool hasHat)
         {
             int i = s_index;
             s_index = i + 1;
 
             shirt = Shirts[i % Shirts.Length];
             skin = Skins[(i / 2) % Skins.Length];
-            hatIndex = i % 4;
+            hasHat = (i % 5) == 0 || (i % 5) == 1 || (i % 5) == 3;
+            hatIndex = s_hattedIndex % 4;
+            if (hasHat)
+                s_hattedIndex++;
             hat = Darken(shirt);
         }
 
@@ -77,42 +96,60 @@ namespace WhackySlappy.NPC
         /// a hat reads as a hat instead of a saucer floating on the crown.
         /// The tallest variant (top hat) reaches 0.58 m of world height
         /// above the head centre.
+        ///
+        /// Every part hangs off a new "Hat" root child of the head (local
+        /// position zero, local scale one): the head's 0.6 scale flows
+        /// through the chain exactly as when the parts were parented
+        /// straight to the head, so sizes, offsets and colours are
+        /// unchanged, but the caller gets one transform — the returned
+        /// root — it can rip off as a physics object.
         /// </summary>
-        public static void AddHat(Transform head, Color shirt, int hatIndex)
+        public static Transform AddHat(Transform head, Color shirt, int hatIndex)
         {
             Color hatColour = Color.Lerp(shirt, Color.white, 0.55f);
+
+            // One root so the whole hat detaches as a single physics
+            // object (NpcController.DetachHat). The parts' existing
+            // scale-compensating local offsets stay valid because the
+            // root sits at the head's origin with unit local scale.
+            GameObject hatRoot = new GameObject("Hat");
+            hatRoot.transform.SetParent(head, false);
+            hatRoot.transform.localPosition = Vector3.zero;
+            hatRoot.transform.localScale = Vector3.one;
 
             switch (hatIndex)
             {
                 case 0: // Flat cap: rounder dome, low brim pushed 0.08 m forward (+z).
-                    AddSpherePart(head, "HatCapDome",
+                    AddSpherePart(hatRoot.transform, head, "HatCapDome",
                         new Vector3(0f, 0.50f, 0f),
                         new Vector3(0.62f, 0.34f, 0.62f), hatColour);
-                    AddCylinderPart(head, "HatCapBrim",
+                    AddCylinderPart(hatRoot.transform, head, "HatCapBrim",
                         new Vector3(0f, 0.42f, 0.08f / HeadLocalScale),
                         0.74f, 0.04f, hatColour);
                     break;
                 case 1: // Top hat: tall crown, brim low enough to cut into the skull.
-                    AddCylinderPart(head, "HatTopCrown",
+                    AddCylinderPart(hatRoot.transform, head, "HatTopCrown",
                         new Vector3(0f, 0.66f, 0f), 0.52f, 0.36f, hatColour);
-                    AddCylinderPart(head, "HatTopBrim",
+                    AddCylinderPart(hatRoot.transform, head, "HatTopBrim",
                         new Vector3(0f, 0.42f, 0f), 0.78f, 0.05f, hatColour);
                     break;
                 case 2: // Bucket: straight cylinder with a low, slightly flared rim.
-                    AddCylinderPart(head, "HatBucketBody",
+                    AddCylinderPart(hatRoot.transform, head, "HatBucketBody",
                         new Vector3(0f, 0.60f, 0f), 0.56f, 0.30f, hatColour);
-                    AddCylinderPart(head, "HatBucketRim",
+                    AddCylinderPart(hatRoot.transform, head, "HatBucketRim",
                         new Vector3(0f, 0.44f, 0f), 0.66f, 0.06f, hatColour);
                     break;
                 default: // 3: Beanie: rounder dome pulled down onto the skull, pom on top.
-                    AddSpherePart(head, "HatBeanieDome",
+                    AddSpherePart(hatRoot.transform, head, "HatBeanieDome",
                         new Vector3(0f, 0.50f, 0f),
                         new Vector3(0.60f, 0.30f, 0.60f), hatColour);
-                    AddSpherePart(head, "HatBeaniePom",
+                    AddSpherePart(hatRoot.transform, head, "HatBeaniePom",
                         new Vector3(0f, 0.68f, 0f),
                         new Vector3(0.12f, 0.12f, 0.12f), hatColour);
                     break;
             }
+
+            return hatRoot.transform;
         }
 
         private static Color Darken(Color c)
@@ -122,35 +159,41 @@ namespace WhackySlappy.NPC
 
         // A sphere primitive is a 1 m diameter, so its localScale IS the
         // world size (before dividing by the head's 0.6).
-        private static void AddSpherePart(Transform head, string partName,
-            Vector3 localPosition, Vector3 worldSize, Color colour)
+        private static void AddSpherePart(Transform parent, Transform head,
+            string partName, Vector3 localPosition, Vector3 worldSize,
+            Color colour)
         {
-            AddPart(head, PrimitiveType.Sphere, partName,
+            AddPart(parent, head, PrimitiveType.Sphere, partName,
                 localPosition, worldSize / HeadLocalScale, colour);
         }
 
         // A cylinder primitive is 2 m tall, so its y localScale is the
         // HALF height (primitive height = 2 * scale.y), never the full
         // world height.
-        private static void AddCylinderPart(Transform head, string partName,
-            Vector3 localPosition, float worldDiameter, float worldHeight,
-            Color colour)
+        private static void AddCylinderPart(Transform parent, Transform head,
+            string partName, Vector3 localPosition, float worldDiameter,
+            float worldHeight, Color colour)
         {
             Vector3 localScale = new Vector3(
                 worldDiameter / HeadLocalScale,
                 (worldHeight * 0.5f) / HeadLocalScale,
                 worldDiameter / HeadLocalScale);
-            AddPart(head, PrimitiveType.Cylinder, partName,
+            AddPart(parent, head, PrimitiveType.Cylinder, partName,
                 localPosition, localScale, colour);
         }
 
-        private static void AddPart(Transform head, PrimitiveType type,
-            string partName, Vector3 localPosition, Vector3 localScale,
-            Color colour)
+        private static void AddPart(Transform parent, Transform head,
+            PrimitiveType type, string partName, Vector3 localPosition,
+            Vector3 localScale, Color colour)
         {
             GameObject part = GameObject.CreatePrimitive(type);
             part.name = partName;
-            part.transform.SetParent(head, false);
+            // Parented to the hat root (a child sitting at the head's
+            // origin): identical world transform to parenting straight
+            // to head, but the whole hat can detach as one object. head
+            // still supplies the layer so hat meshes stay in the NPC
+            // layer.
+            part.transform.SetParent(parent, false);
             part.transform.localPosition = localPosition;
             part.transform.localScale = localScale;
             part.layer = head.gameObject.layer;
