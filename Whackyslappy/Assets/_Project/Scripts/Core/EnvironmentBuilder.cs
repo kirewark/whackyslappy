@@ -42,6 +42,26 @@ namespace WhackySlappy.Core
         private static readonly Color FleckDark = new Color(0.30f, 0.50f, 0.22f);
         private static readonly Color MeadowColor = new Color(0.36f, 0.58f, 0.26f);
         private static readonly Color PathColor = new Color(0.60f, 0.45f, 0.28f);
+        // Spawn-house palette (Phase 3): a shack just outside the south
+        // arena edge that NPCs walk out of. The door panel is almost pure
+        // black so it reads as a dark opening even unlit from inside.
+        private static readonly Color HouseWallColor = new Color(0.62f, 0.46f, 0.32f);
+        private static readonly Color HouseRoofColor = new Color(0.36f, 0.22f, 0.18f);
+        private static readonly Color DoorBlackColor = new Color(0.03f, 0.03f, 0.03f);
+
+        /// <summary>
+        /// Point just inside the spawn-house doorway where NPCs appear
+        /// (y is the usual NPC body spawn height). Stays zero when no
+        /// spawn house was built, which is how NpcSpawner knows to fall
+        /// back to random spawns in isolated tests.
+        /// </summary>
+        public static Vector3 SpawnDoorPosition { get; private set; }
+
+        /// <summary>
+        /// Unit forward NPCs face at SpawnDoorPosition: out of the house
+        /// and into the arena. Zero until the spawn house is built.
+        /// </summary>
+        public static Vector3 SpawnDoorForward { get; private set; }
 
         // Fog is back but close in: starts just past the play area and is
         // fully opaque by 85 m, so horizon objects beyond the fog end
@@ -60,8 +80,8 @@ namespace WhackySlappy.Core
 
         /// <summary>
         /// Applies sky, ambient and fog settings, and adds the grass floor
-        /// look, the meadow ground plane, a path border and the horizon
-        /// under arenaRoot.
+        /// look, the meadow ground plane, a path border, the NPC spawn
+        /// house and the horizon under arenaRoot.
         /// </summary>
         public static void Build(GameObject arenaRoot)
         {
@@ -74,6 +94,11 @@ namespace WhackySlappy.Core
             GrassTufts.Build(arenaRoot, GraphicsQuality.Level);
             ArenaProps.Build(arenaRoot);
             ParkHorizon.Build(arenaRoot);
+
+            // Small NPC spawn house just outside the south floor edge;
+            // publishes the doorway point for NpcSpawner. It is not a
+            // CombineInto root below, so the prop chunker ignores it.
+            BuildSpawnHouse(arenaRoot.transform, GameBootstrap.FloorHalf);
 
             // Phase 3a: batching is off, so merge same-colour props into
             // chunks once every builder above has run; grass is already chunked.
@@ -415,6 +440,135 @@ namespace WhackySlappy.Core
                 chunkRenderer.shadowCastingMode =
                     shadowsOn ? ShadowCastingMode.On : ShadowCastingMode.Off;
             }
+        }
+
+        // ------------------------------------------------------------------
+        // NPC spawn house (Phase 3)
+        // ------------------------------------------------------------------
+
+        private const float HouseWidth = 4.4f;        // outer x extent (m)
+        private const float HouseDepth = 4.4f;        // outer z extent (m)
+        private const float HouseWallThick = 0.3f;    // wall slab thickness (m)
+        private const float HouseWallHeight = 3.0f;   // wall height (m)
+        private const float HouseDoorWidth = 2.0f;    // doorway gap width (m)
+        private const float HouseDoorHeight = 2.6f;   // doorway panel height (m)
+
+        // Doorway statics must not leak across play sessions when the
+        // editor skips domain reload (same pattern as NpcController).
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetSpawnDoorStatics()
+        {
+            SpawnDoorPosition = Vector3.zero;
+            SpawnDoorForward = Vector3.zero;
+        }
+
+        /// <summary>
+        /// Builds a small shack just outside the south arena floor edge,
+        /// centred at x = 0, z = floorHalf + 2.5 and facing -Z into the
+        /// arena. Its front face sits flush against the invisible blocker
+        /// wall ring, so an NPC walking out of the doorway steps straight
+        /// onto the floor. Walls, floor and roof are on the Environment
+        /// layer, which the layer matrix collides with the NPC layer, so
+        /// NPCs are funnelled to the single doorway. The almost black
+        /// door panel plugs that gap visually and carries the box
+        /// collider on the PlayerBlocker layer: per the matrix that
+        /// layer collides with the Player only, so the door is solid for
+        /// the player and a ghost for NPCs, which walk through it into
+        /// the arena. Publishes SpawnDoorPosition / SpawnDoorForward for
+        /// NpcSpawner.
+        /// </summary>
+        private static void BuildSpawnHouse(Transform root, float floorHalf)
+        {
+            if (root == null || root.Find("SpawnHouse") != null)
+                return;
+
+            var house = new GameObject("SpawnHouse");
+            house.transform.SetParent(root, false);
+            float centreZ = floorHalf + 2.5f;
+            // Front wall centre z: the front face lands at floorHalf +
+            // the 0.3 m blocker wall thickness, touching its outer side.
+            float frontWallZ = centreZ - HouseDepth * 0.5f + HouseWallThick * 0.5f;
+            float sideX = HouseWidth * 0.5f - HouseWallThick * 0.5f;
+
+            // Dirt floor slab; its top face is level with the arena floor.
+            AddHouseBox(house.transform, "SpawnHouse_Floor",
+                new Vector3(0f, -0.25f, centreZ),
+                new Vector3(HouseWidth, 0.5f, HouseDepth),
+                PathColor, GameLayers.Environment);
+
+            // Side walls run the full depth; the back wall butts between.
+            AddHouseBox(house.transform, "SpawnHouse_Wall_SideL",
+                new Vector3(-sideX, HouseWallHeight * 0.5f, centreZ),
+                new Vector3(HouseWallThick, HouseWallHeight, HouseDepth),
+                HouseWallColor, GameLayers.Environment);
+            AddHouseBox(house.transform, "SpawnHouse_Wall_SideR",
+                new Vector3(sideX, HouseWallHeight * 0.5f, centreZ),
+                new Vector3(HouseWallThick, HouseWallHeight, HouseDepth),
+                HouseWallColor, GameLayers.Environment);
+            AddHouseBox(house.transform, "SpawnHouse_Wall_Back",
+                new Vector3(0f, HouseWallHeight * 0.5f,
+                    centreZ + HouseDepth * 0.5f - HouseWallThick * 0.5f),
+                new Vector3(HouseWidth - 2f * HouseWallThick, HouseWallHeight,
+                    HouseWallThick),
+                HouseWallColor, GameLayers.Environment);
+
+            // Front wall: two segments leaving a HouseDoorWidth gap at x = 0.
+            float segWidth = (HouseWidth - HouseDoorWidth) * 0.5f;
+            float segX = HouseDoorWidth * 0.5f + segWidth * 0.5f;
+            AddHouseBox(house.transform, "SpawnHouse_Wall_FrontL",
+                new Vector3(-segX, HouseWallHeight * 0.5f, frontWallZ),
+                new Vector3(segWidth, HouseWallHeight, HouseWallThick),
+                HouseWallColor, GameLayers.Environment);
+            AddHouseBox(house.transform, "SpawnHouse_Wall_FrontR",
+                new Vector3(segX, HouseWallHeight * 0.5f, frontWallZ),
+                new Vector3(segWidth, HouseWallHeight, HouseWallThick),
+                HouseWallColor, GameLayers.Environment);
+
+            // Flat roof slab with a 0.3 m overhang all round.
+            AddHouseBox(house.transform, "SpawnHouse_Roof",
+                new Vector3(0f, HouseWallHeight + 0.1f, centreZ),
+                new Vector3(HouseWidth + 0.6f, 0.2f, HouseDepth + 0.2f),
+                HouseRoofColor, GameLayers.Environment);
+
+            // Black door panel in the gap: it reads as a dark opening,
+            // and the cube's box collider on the PlayerBlocker layer is
+            // what stops the Player layer from entering while NPCs (who
+            // ignore that layer entirely) stroll straight through it.
+            GameObject door = AddHouseBox(house.transform, "SpawnHouse_Door",
+                new Vector3(0f, HouseDoorHeight * 0.5f, frontWallZ),
+                new Vector3(HouseDoorWidth, HouseDoorHeight, 0.12f),
+                DoorBlackColor, GameLayers.PlayerBlocker);
+            if (door.GetComponent<BoxCollider>() == null)
+                door.AddComponent<BoxCollider>();
+
+            // Point just inside the doorway at NPC body spawn height.
+            SpawnDoorPosition = new Vector3(0f, 1f, centreZ - 0.7f);
+            SpawnDoorForward = Vector3.back;
+        }
+
+        /// <summary>
+        /// One scaled cube primitive with its own DefaultLit material copy
+        /// (a per-object copy, so the prop chunker above never merges the
+        /// house into another chunk). Colliders stay on: the house is
+        /// meant to be solid.
+        /// </summary>
+        private static GameObject AddHouseBox(Transform parent, string name,
+            Vector3 position, Vector3 size, Color color, int layer)
+        {
+            var box = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            box.name = name;
+            box.transform.SetParent(parent, false);
+            box.transform.position = position;
+            box.transform.localScale = size;
+            box.layer = layer;
+            Material mat = DefaultLitMaterial.Create();
+            var renderer = box.GetComponent<Renderer>();
+            if (mat != null && renderer != null)
+            {
+                mat.color = color;
+                renderer.material = mat;
+            }
+            return box;
         }
     }
 }

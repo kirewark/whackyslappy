@@ -7,8 +7,11 @@ namespace WhackySlappy.NPC
     /// <summary>
     /// Keeps the NPC count under a hard cap: an initial burst of at most
     /// m_initialBurst, then at most one replacement spawn per m_spawnInterval
-    /// tick while below m_maxAlive. The alive count is decremented on the
-    /// (deduplicated) despawn notification from NpcController.
+    /// tick while below m_maxAlive. NPCs come out of the spawn house's
+    /// doorway (EnvironmentBuilder.SpawnDoorPosition) when it was built,
+    /// falling back to random arena placement otherwise. The alive count is
+    /// decremented on the (deduplicated) despawn notification from
+    /// NpcController.
     /// </summary>
     public class NpcSpawner : MonoBehaviour
     {
@@ -20,6 +23,11 @@ namespace WhackySlappy.NPC
 
         /// <summary>Seconds between replacement spawn ticks; one spawn max per tick.</summary>
         [SerializeField] private float m_spawnInterval = 3f;
+
+        /// <summary>Half-extent of the lateral/depth jitter box applied to
+        /// door spawns so a starting burst does not overlap capsule-on-
+        /// capsule inside the spawn house (m).</summary>
+        [SerializeField] private float m_doorJitter = 0.6f;
 
         /// <summary>Minimum spawn distance from the player (m). The arena
         /// is 40 m wide, so 12 m is always reachable.</summary>
@@ -56,7 +64,7 @@ namespace WhackySlappy.NPC
         {
             int burst = Mathf.Min(m_initialBurst, m_maxAlive);
             for (int i = 0; i < burst; i++)
-                SpawnRandom();
+                SpawnNext();
         }
 
         private void Update()
@@ -67,7 +75,7 @@ namespace WhackySlappy.NPC
             m_intervalTimer = 0f;
             // One spawn at most per interval tick, never past the hard cap.
             if (m_activeCount < m_maxAlive)
-                SpawnRandom();
+                SpawnNext();
         }
 
         /// <summary>
@@ -103,6 +111,66 @@ namespace WhackySlappy.NPC
             }
         }
 
+        /// <summary>
+        /// Door spawn when the spawn house was built, random arena spawn
+        /// otherwise. EnvironmentBuilder publishes the doorway point at
+        /// build; isolated runs (e.g. play-mode tests that never call
+        /// EnvironmentBuilder.Build) leave it at zero, so the fallback
+        /// below still works there.
+        /// </summary>
+        private void SpawnNext()
+        {
+            Vector3 door = EnvironmentBuilder.SpawnDoorPosition;
+            if (door.sqrMagnitude > 0.0001f)
+                SpawnFromDoor(door);
+            else
+                SpawnRandom();
+        }
+
+        /// <summary>
+        /// Spawns just inside the spawn-house doorway facing
+        /// EnvironmentBuilder.SpawnDoorForward (out of the house, into
+        /// the arena). The jittered candidate must clear every alive
+        /// NPC by 1.1 m so a starting burst of several NPCs does not
+        /// spawn overlapping inside the shack; after a few tries the
+        /// last candidate is used anyway and physics nudges them apart.
+        /// </summary>
+        private void SpawnFromDoor(Vector3 door)
+        {
+            if (m_activeCount >= m_maxAlive)
+                return;
+
+            Vector3 spawnPos = door;
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                Vector3 candidate = door + new Vector3(
+                    Random.Range(-m_doorJitter, m_doorJitter), 0f,
+                    Random.Range(-m_doorJitter, m_doorJitter));
+                spawnPos = candidate;
+                bool clear = true;
+                foreach (NpcController alive in m_alive)
+                {
+                    if (alive != null
+                        && FlatDistance(candidate, alive.transform.position) < 1.1f)
+                    {
+                        clear = false;
+                        break;
+                    }
+                }
+                if (clear)
+                    break;
+            }
+
+            NpcController npc = NpcController.Create(spawnPos, this);
+            Vector3 forward = EnvironmentBuilder.SpawnDoorForward;
+            if (forward.sqrMagnitude > 0.0001f)
+                npc.transform.rotation = Quaternion.LookRotation(forward);
+            m_alive.Add(npc);
+            m_activeCount++;
+        }
+
+        // Fallback spawn scattered across the arena: only used when the
+        // spawn house was not built (see SpawnNext).
         private void SpawnRandom()
         {
             if (m_activeCount >= m_maxAlive)

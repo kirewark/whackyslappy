@@ -41,31 +41,33 @@ namespace WhackySlappy.NPC
     public static class WeightyHit
     {
         // Tier borders on strength01 (half-open: < ReelMax is Reel, < StaggerMax is Stagger).
-        public const float ReelMax = 0.35f;
-        public const float StaggerMax = 0.70f;
+        public const float ReelMax = 0.45f;
+        public const float StaggerMax = 0.80f;
 
-        // Base ImpulseScale lerps up within each tier. The bands are monotonic
-        // AND contiguous: Reel's top equals Stagger's bottom, Stagger's top
-        // equals Launch's bottom, so root impulse never drops when strength
-        // crosses a tier border. History: the 10-15 m launch playtest lowered
-        // Launch's top 0.85 -> 0.45, and a later pass found the bands
-        // overlapping (Reel 0.25-0.40 vs Stagger 0.25-0.35: a light hit
-        // out-impulsed a mid one), fixed here to Reel 0.15-0.25,
-        // Stagger 0.25-0.35, Launch 0.35-0.45 with cap 0.45.
-        public const float ReelImpulseMin = 0.15f;    // Reel band 0.15-0.25
-        public const float ReelImpulseMax = 0.25f;    // == StaggerImpulseMin (contiguous)
-        public const float StaggerImpulseMin = 0.25f; // Stagger band 0.25-0.35
-        public const float StaggerImpulseMax = 0.35f; // == LaunchImpulseMin (contiguous)
-        public const float LaunchImpulseMin = 0.35f;  // Launch band 0.35-0.45
-        public const float LaunchImpulseMax = 0.45f;  // top of the whole ladder
-        public const float MaxImpulseScale = 0.45f;   // absolute cap, == LaunchImpulseMax
+        // Base ImpulseScale lerps up within each tier. History: the 10-15 m
+        // launch playtest lowered Launch's top 0.85 -> 0.45, and a later pass
+        // fixed overlapping bands to contiguous Reel 0.15-0.25 / Stagger
+        // 0.25-0.35 / Launch 0.35-0.45. This Phase 1 pass tones light and
+        // medium slaps down so NPCs reel or stagger instead of flying:
+        // Reel 0.06-0.12, Stagger 0.12-0.22 (still contiguous), Launch
+        // 0.25-0.40 with cap 0.40. The 0.22 -> 0.25 step-up at the raised
+        // 0.80 border reserves flight for very hard, fast slaps; impulse
+        // still never drops as strength rises.
+        public const float ReelImpulseMin = 0.06f;    // Reel band 0.06-0.12
+        public const float ReelImpulseMax = 0.12f;    // == StaggerImpulseMin (contiguous)
+        public const float StaggerImpulseMin = 0.12f; // Stagger band 0.12-0.22
+        public const float StaggerImpulseMax = 0.22f; // below LaunchImpulseMin (step-up to flight)
+        public const float LaunchImpulseMin = 0.25f;  // Launch band 0.25-0.40
+        public const float LaunchImpulseMax = 0.40f;  // top of the whole ladder
+        public const float MaxImpulseScale = 0.40f;   // absolute cap, == LaunchImpulseMax
 
         // Base UpBias and SpinScale per tier. Launch UpBias lowered
-        // 0.3 -> 0.15 after the 10-15 m launch playtest (halves the
-        // upward launch component; Stagger/Reel unchanged).
+        // 0.3 -> 0.15 after the 10-15 m launch playtest, then to 0.12 this
+        // pass; Stagger 0.1 -> 0.03 keeps medium slaps grounded, Reel keeps
+        // no up component at all.
         public const float ReelUpBias = 0.0f;
-        public const float StaggerUpBias = 0.1f;
-        public const float LaunchUpBias = 0.15f;
+        public const float StaggerUpBias = 0.03f;
+        public const float LaunchUpBias = 0.12f;
         public const float ReelSpinScale = 0.3f;
         public const float StaggerSpinScale = 0.7f;
         public const float LaunchSpinScale = 1.0f;

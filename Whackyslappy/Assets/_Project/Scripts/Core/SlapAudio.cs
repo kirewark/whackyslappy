@@ -91,6 +91,10 @@ namespace WhackySlappy.Core
         // Null/empty means fall back to the procedural Slap clip.
         private static AudioClip[] s_slapLight;
         private static AudioClip[] s_slapHard;
+        // Last picked index per slap pool ([0] light, [1] hard) so the
+        // same SlapLight/SlapHard clip never plays back-to-back when the
+        // pool holds more than one clip (same pattern as NpcVoice).
+        private static readonly int[] s_slapLast = { -1, -1 };
         private static bool s_sillyLayerWithRealClips;
         private static float s_realClipMinPitch = 0.92f;
         private static float s_realClipMaxPitch = 1.08f;
@@ -148,6 +152,7 @@ namespace WhackySlappy.Core
             s_rolloffCurve = null;
             s_slapLight = null;
             s_slapHard = null;
+            s_slapLast[0] = s_slapLast[1] = -1;
             s_sillyLayerWithRealClips = false;
             for (int i = 0; i < s_clips.Length; i++)
             {
@@ -192,13 +197,16 @@ namespace WhackySlappy.Core
         // Plays a real slap clip when one is available: strength >= 0.6
         // picks from the hard set, else the light set; an empty set falls
         // back to the other set, and only if both are empty do we use the
-        // procedural Slap clip. No per-hit allocation.
+        // procedural Slap clip. No per-hit allocation; a pool never
+        // repeats its previous clip back-to-back when it holds more than
+        // one clip.
         private static void PlaySlapClipOrFallback(Vector3 position, float strength)
         {
-            AudioClip[] primary = strength >= 0.6f ? s_slapHard : s_slapLight;
-            AudioClip[] backup = strength >= 0.6f ? s_slapLight : s_slapHard;
-            AudioClip realClip = PickRealClip(primary);
-            if (realClip == null) realClip = PickRealClip(backup);
+            bool hard = strength >= 0.6f;
+            AudioClip[] primary = hard ? s_slapHard : s_slapLight;
+            AudioClip[] backup = hard ? s_slapLight : s_slapHard;
+            AudioClip realClip = PickRealClip(primary, hard ? 1 : 0);
+            if (realClip == null) realClip = PickRealClip(backup, hard ? 0 : 1);
             if (realClip == null)
             {
                 Play(SoundKind.Slap, position, strength);
@@ -217,24 +225,67 @@ namespace WhackySlappy.Core
             source.Play();
         }
 
-        // Random non-null entry from a clip array, scanned with a random
-        // start so a full pick costs no allocation and null holes are
-        // skipped without bias toward index 0.
-        private static AudioClip PickRealClip(AudioClip[] clips)
+        // Picks uniformly from the non-null entries other than the clip
+        // last played from this pool (s_slapLast[poolSlot]), so a slap
+        // never repeats the same clip back-to-back when the pool holds
+        // more than one. Uses UnityEngine.Random.Range like the pitch
+        // rolls; allocates nothing, the scan only skips null holes.
+        private static AudioClip PickRealClip(AudioClip[] clips, int poolSlot)
         {
             if (clips == null || clips.Length == 0) return null;
-            int start = Random.Range(0, clips.Length);
-            for (int i = 0; i < clips.Length; i++)
+
+            int count = clips.Length;
+            int last = s_slapLast[poolSlot];
+
+            int first;
+            if (count > 1 && last >= 0 && last < count)
             {
-                AudioClip candidate = clips[(start + i) % clips.Length];
-                if (candidate != null) return candidate;
+                int r = Random.Range(0, count - 1);
+                first = r < last ? r : r + 1;
+            }
+            else
+            {
+                first = Random.Range(0, count);
+            }
+
+            for (int n = 0; n < count; n++)
+            {
+                int index = (first + n) % count;
+                AudioClip candidate = clips[index];
+                if (candidate == null) continue;
+                if (index == last && count > 1) continue;
+                s_slapLast[poolSlot] = index;
+                return candidate;
+            }
+
+            // Only one non-null clip exists (it matched last): replay it.
+            for (int n = 0; n < count; n++)
+            {
+                if (clips[n] != null)
+                {
+                    s_slapLast[poolSlot] = n;
+                    return clips[n];
+                }
             }
             return null;
         }
 
+        // Side-effect-free pool probe: unlike PickRealClip it never
+        // advances s_slapLast, so checking availability cannot skew the
+        // anti-repeat picks.
+        private static bool HasAnyClip(AudioClip[] clips)
+        {
+            if (clips == null) return false;
+            for (int i = 0; i < clips.Length; i++)
+            {
+                if (clips[i] != null) return true;
+            }
+            return false;
+        }
+
         private static bool HasRealSlapClips()
         {
-            return PickRealClip(s_slapLight) != null || PickRealClip(s_slapHard) != null;
+            return HasAnyClip(s_slapLight) || HasAnyClip(s_slapHard);
         }
 
         // Inspector overrides win when non-empty; otherwise fill from the
