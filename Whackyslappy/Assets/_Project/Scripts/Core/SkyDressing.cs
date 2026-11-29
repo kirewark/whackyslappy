@@ -93,11 +93,11 @@ namespace WhackySlappy.Core
                         Range(rng, -LumpOffsetRange, LumpOffsetRange),
                         Range(rng, -LumpOffsetRange, LumpOffsetRange),
                         Range(rng, -LumpOffsetRange, LumpOffsetRange));
-                    // Wide, thin lumps: a sphere scaled flat reads as a
-                    // cloud puff instead of a balloon.
+                    // Wide but round-ish lumps: tall enough to catch
+                    // light on their tops (rounder, less pancake).
                     lump.transform.localScale = new Vector3(
-                        Range(rng, 14f, 30f),
-                        Range(rng, 3f, 5.5f),
+                        Range(rng, 12f, 26f),
+                        Range(rng, 4f, 7f),
                         Range(rng, 12f, 22f));
                     lump.layer = GameLayers.Environment;
 
