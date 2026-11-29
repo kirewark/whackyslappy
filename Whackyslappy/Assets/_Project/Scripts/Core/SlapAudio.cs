@@ -59,18 +59,21 @@ namespace WhackySlappy.Core
         [SerializeField] private float m_realClipVolumeFloor = 0.35f;
 
         [Header("NPC Yelp Limiter (retunes NpcVoice)")]
-        // Root cause 3: NpcVoice dropped ouches in pile-ons at 3 yelps/s
-        // and a 0.12 s gap. NpcVoice is a static helper and cannot show
-        // [SerializeField] fields, so SlapAudio owns the tuning and
-        // copies these into NpcVoice's statics in Awake.
-        [SerializeField] private int m_maxYelpsPerSecond = 6;
-        [SerializeField] private float m_yelpMinGapSeconds = 0.08f;
+        // Root cause 3: NpcVoice dropped ouches in pile-ons. NpcVoice is
+        // a static helper and cannot show [SerializeField] fields, so
+        // SlapAudio owns the tuning and copies these into NpcVoice's
+        // statics in Awake. The gap is per-NPC (MinGapPerNpc); the
+        // window cap is global and sized to the 16-source voice pool.
+        [SerializeField] private int m_maxYelpsPerSecond = 16;
+        [SerializeField] private float m_yelpMinGapSeconds = 0.12f;
 
         [Header("Spatial Rolloff")]
         // Unity defaults (min 1 / max 500) barely attenuate distant sounds.
         // maxDistance is also the hard-silence point of the custom curve.
-        [SerializeField] private float m_minDistance = 2f;
-        [SerializeField] private float m_maxDistance = 40f;
+        // Pulled in from 40 m: hits inside minDistance were at gain 1.0
+        // with almost no panning, so voices did not sound individual.
+        [SerializeField] private float m_minDistance = 1.5f;
+        [SerializeField] private float m_maxDistance = 28f;
 
         // Static mirrors of the tuning fields: static Play cannot read
         // instance fields directly. Awake copies them from the component.
@@ -99,8 +102,8 @@ namespace WhackySlappy.Core
         private static float s_realClipMinPitch = 0.92f;
         private static float s_realClipMaxPitch = 1.08f;
         private static float s_realClipVolumeFloor = 0.35f;
-        private static float s_minDistance = 2f;
-        private static float s_maxDistance = 40f;
+        private static float s_minDistance = 1.5f;
+        private static float s_maxDistance = 28f;
 
         private const float TwoPi = 2f * Mathf.PI;
 
@@ -118,13 +121,21 @@ namespace WhackySlappy.Core
 
         private static readonly List<AudioSource> s_sourcePool = new();
 
+        // Hard cap on the pool: one live source per voice, so 16 covers
+        // slaps plus yelps together. Past the cap GetPooledSource
+        // returns null and the request is dropped - correct behaviour
+        // at the limit.
+        private const int MaxPooledSources = 16;
+
         // Sources tagged to follow a moving Transform (flung NPCs). Capped
         // at the pool size; entries are swap-removed when done, so the
-        // LateUpdate sweep never allocates.
+        // LateUpdate sweep never allocates. followOffset lifts a voice to
+        // the NPC's chest instead of leaving it at the root (feet).
         private struct FollowEntry
         {
             public AudioSource source;
             public Transform follow;
+            public Vector3 followOffset;
         }
         private static readonly List<FollowEntry> s_followers = new();
 
@@ -324,8 +335,11 @@ namespace WhackySlappy.Core
         /// <param name="follow">Optional Transform whose position the
         /// sound tracks while playing (e.g. a flung NPC); null keeps the
         /// sound fixed at position.</param>
+        /// <param name="followOffset">World-space offset added to the
+        /// followed position each frame (e.g. chest height above the NPC
+        /// root); only used while follow is set.</param>
         public static void Play(SoundKind kind, Vector3 position, float strength,
-            Transform follow = null)
+            Transform follow = null, Vector3 followOffset = default)
         {
             EnsureClipForKind(kind);
 
@@ -344,7 +358,7 @@ namespace WhackySlappy.Core
             source.pitch = Random.Range(pitchMin, pitchMax);
             source.spatialBlend = 1f;
             source.Play();
-            TrackFollow(source, follow);
+            TrackFollow(source, follow, followOffset);
         }
 
         /// <summary>
@@ -359,8 +373,11 @@ namespace WhackySlappy.Core
         /// <param name="follow">Optional Transform whose position the
         /// sound tracks while playing (e.g. a flung NPC); null keeps the
         /// sound fixed at position.</param>
+        /// <param name="followOffset">World-space offset added to the
+        /// followed position each frame (e.g. chest height above the NPC
+        /// root); only used while follow is set.</param>
         public static void PlayClip(AudioClip clip, Vector3 position, float volume,
-            float pitch, Transform follow = null)
+            float pitch, Transform follow = null, Vector3 followOffset = default)
         {
             if (clip == null) return;
 
@@ -373,7 +390,7 @@ namespace WhackySlappy.Core
             source.pitch = pitch;
             source.spatialBlend = 1f;
             source.Play();
-            TrackFollow(source, follow);
+            TrackFollow(source, follow, followOffset);
         }
 
         private static AudioSource GetPooledSource()
@@ -385,6 +402,10 @@ namespace WhackySlappy.Core
                 if (!candidate.isPlaying) return candidate;
             }
 
+            // At the cap there is no free source: drop the request
+            // instead of growing the pool (16 live voices is the cap).
+            if (s_sourcePool.Count >= MaxPooledSources) return null;
+
             var go = new GameObject("SlapAudioSource");
             go.hideFlags = HideFlags.HideAndDontSave;
             var src = go.AddComponent<AudioSource>();
@@ -392,6 +413,22 @@ namespace WhackySlappy.Core
             ConfigureSource(src);
             s_sourcePool.Add(src);
             return src;
+        }
+
+        /// <summary>
+        /// Diagnostics helper: how many pooled sources are currently
+        /// playing, i.e. the live concurrent voice count up against the
+        /// MaxPooledSources cap.
+        /// </summary>
+        public static int ConcurrentVoiceCount()
+        {
+            int count = 0;
+            for (int i = 0; i < s_sourcePool.Count; i++)
+            {
+                AudioSource src = s_sourcePool[i];
+                if (src != null && src.isPlaying) count++;
+            }
+            return count;
         }
 
         // One place that makes every pooled source spatial with real
@@ -424,7 +461,8 @@ namespace WhackySlappy.Core
                 Debug.Log($"SlapAudio source: mode={src.rolloffMode}, " +
                     $"min={src.minDistance:F1}, max={src.maxDistance:F1}, " +
                     $"blend={src.spatialBlend:F1}, spread={src.spread:F1}, " +
-                    $"spatialize={src.spatialize}");
+                    $"spatialize={src.spatialize}, " +
+                    $"voices={ConcurrentVoiceCount()}");
 #endif
         }
 
@@ -432,8 +470,11 @@ namespace WhackySlappy.Core
         // shared by every source. Unity evaluates Custom curves over the
         // normalized axis: time 0..1 maps 0..maxDistance metres, the value
         // is the volume gain. Flat until the min-distance knee (which
-        // doubles as the reference radius), then a steep falloff that
-        // reaches silence exactly at maxDistance. Zero tangents on every
+        // doubles as the reference radius and lands at ~0.05 with the
+        // tuned 1.5/28 m defaults), then a steep falloff - 0.35 by 20%
+        // and 0.12 by 45% of maxDistance - reaching silence exactly at
+        // maxDistance. The old 0.45-at-0.18 curve was far too flat:
+        // distant hits kept near-hit loudness. Zero tangents on every
         // key keep the spline from overshooting below 0 or above 1.
         private static AnimationCurve RolloffCurve()
         {
@@ -443,7 +484,7 @@ namespace WhackySlappy.Core
             s_rolloffCurve = new AnimationCurve(
                 new Keyframe(0.00f, 1.00f, 0.00f, 0.00f),
                 new Keyframe(knee, 1.00f, 0.00f, 0.00f),
-                new Keyframe(0.18f, 0.45f, 0.00f, 0.00f),
+                new Keyframe(0.20f, 0.35f, 0.00f, 0.00f),
                 new Keyframe(0.45f, 0.12f, 0.00f, 0.00f),
                 new Keyframe(1.00f, 0.00f, 0.00f, 0.00f));
             return s_rolloffCurve;
@@ -453,7 +494,8 @@ namespace WhackySlappy.Core
         // follow == null clears a stale entry left on a recycled source.
         // The list never grows past the pool size, so this stays
         // allocation-free after warm-up; swap-remove keeps it O(1).
-        private static void TrackFollow(AudioSource source, Transform follow)
+        private static void TrackFollow(AudioSource source, Transform follow,
+            Vector3 followOffset = default)
         {
             for (int i = 0; i < s_followers.Count; i++)
             {
@@ -470,13 +512,19 @@ namespace WhackySlappy.Core
                     // write it back (indexer returns a copy).
                     FollowEntry entry = s_followers[i];
                     entry.follow = follow;
+                    entry.followOffset = followOffset;
                     s_followers[i] = entry;
                 }
                 return;
             }
             if (follow != null && s_followers.Count < s_sourcePool.Count)
             {
-                s_followers.Add(new FollowEntry { source = source, follow = follow });
+                s_followers.Add(new FollowEntry
+                {
+                    source = source,
+                    follow = follow,
+                    followOffset = followOffset,
+                });
             }
         }
 
@@ -496,7 +544,8 @@ namespace WhackySlappy.Core
                 }
                 else
                 {
-                    entry.source.transform.position = entry.follow.position;
+                    entry.source.transform.position =
+                        entry.follow.position + entry.followOffset;
                 }
             }
         }
@@ -523,7 +572,7 @@ namespace WhackySlappy.Core
             s_minDistance = m_minDistance;
             s_maxDistance = m_maxDistance;
             s_sillyLayerWithRealClips = m_sillyLayerWithRealClips;
-            NpcVoice.MinGapSeconds = m_yelpMinGapSeconds;
+            NpcVoice.MinGapPerNpc = m_yelpMinGapSeconds;
             NpcVoice.MaxYelpsPerWindow = m_maxYelpsPerSecond;
             FillRealSlapClips();
             EnsureAllClips();

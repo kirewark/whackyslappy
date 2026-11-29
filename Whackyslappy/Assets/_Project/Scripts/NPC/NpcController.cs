@@ -399,6 +399,11 @@ namespace WhackySlappy.NPC
         // Upward-launch grace countdown, cleared like m_hangTimer.
         private float m_launchGravityGraceTimer = 0f;
 
+        // Impact-ouch cooldown shared by ground landings and side slams
+        // (OnCollisionEnter). Starts far in the past so the first hard
+        // impact yelps at once.
+        private float m_lastImpactYelpTime = -10f;
+
         // Silly physics: bounce material created once in Start; its
         // bounciness tracks SillyPhysics.BounceFactor each physics tick.
         private PhysicsMaterial m_bounceMaterial;
@@ -779,42 +784,67 @@ namespace WhackySlappy.NPC
         }
 
         /// <summary>
-        /// Landing clears the silly hang-time window: once the NPC actually
-        /// touches ground (a mostly-upward contact normal against anything
-        /// that is not another NPC), the low-gravity countdown stops so it
-        /// cannot hover on contact or get its gravity cancelled again while
-        /// sitting still.
+        /// Impact reactions (Pass-2 Phase 5b, reworked): every hard
+        /// impact - launch landing, tumble, ordinary fall or side slam
+        /// against a wall/arena edge - plays a thud at the contact point
+        /// and yelps from the NPC (rule 18: impact at the impact point,
+        /// voice at the NPC). The old m_hangTimer gate meant only
+        /// hang-time launches were ever audible. Speed comes from
+        /// collision.relativeVelocity: the pre-impact closure speed,
+        /// because m_rb.linearVelocity is already damped by this
+        /// collision's bounce by the time the callback runs. A 0.35 s
+        /// cooldown plus NpcVoice's per-NPC gap keep walking, dragging
+        /// and gentle contact silent. Ground contact also clears the
+        /// silly hang-time window so the NPC cannot hover or get its
+        /// gravity cancelled again while sitting still.
         /// </summary>
         private void OnCollisionEnter(Collision collision)
         {
-            if (m_hangTimer <= 0f)
+            if (m_isDead)
                 return;
             if (collision.gameObject.layer == GameLayers.NPC)
                 return;
 
+            float speed = collision.relativeVelocity.magnitude;
             var contacts = collision.contacts;
+
+            // Ground contacts (mostly-upward normal): hard landings and
+            // tumbles react; ANY ground touch ends the hang windows,
+            // exactly as before the rework.
             for (int i = 0; i < contacts.Length; i++)
             {
-                if (contacts[i].normal.y > 0.5f)
-                {
-                    // Root cause 2: launch landings were silent. The
-                    // m_hangTimer guard above means this is a launched
-                    // NPC hitting the ground, not walking. Thud plays at
-                    // the contact point; the ouch yelps from the NPC's
-                    // own transform via the existing spatial helper
-                    // (rule 18: impact at the impact point, voice at
-                    // the NPC).
-                    float speed = m_rb != null ? m_rb.linearVelocity.magnitude : 0f;
-                    float impact = Mathf.Clamp01(speed / 15f);
-                    if (impact > 0.1f)
-                    {
-                        SlapAudio.PlayThud(contacts[i].point, impact);
-                        NpcVoice.Yelp(transform.position, impact,
-                            transform, m_voiceTier);
-                    }
+                if (contacts[i].normal.y <= 0.5f)
+                    continue;
 
-                    m_hangTimer = 0f;
-                    m_launchGravityGraceTimer = 0f; // landed: fall resumes
+                if (speed > 3f && Time.time - m_lastImpactYelpTime > 0.35f)
+                {
+                    m_lastImpactYelpTime = Time.time;
+                    float impact = Mathf.Clamp01(speed / 15f);
+                    SlapAudio.PlayThud(contacts[i].point, impact);
+                    NpcVoice.Yelp(transform.position, impact,
+                        transform, m_voiceTier);
+                }
+
+                m_hangTimer = 0f;
+                m_launchGravityGraceTimer = 0f; // landed: fall resumes
+                return;
+            }
+
+            // Side slams (wall or arena edge, near-horizontal normals):
+            // same ouch path and cooldown, higher speed gate because
+            // brushing a wall while walking is routine.
+            for (int i = 0; i < contacts.Length; i++)
+            {
+                if (Mathf.Abs(contacts[i].normal.y) > 0.5f)
+                    continue;
+
+                if (speed > 6f && Time.time - m_lastImpactYelpTime > 0.35f)
+                {
+                    m_lastImpactYelpTime = Time.time;
+                    float impact = Mathf.Clamp01(speed / 15f);
+                    SlapAudio.PlayThud(contacts[i].point, impact);
+                    NpcVoice.Yelp(transform.position, impact,
+                        transform, m_voiceTier);
                     return;
                 }
             }
