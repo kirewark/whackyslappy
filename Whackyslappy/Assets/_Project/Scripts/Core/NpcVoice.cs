@@ -1,5 +1,7 @@
 // NpcVoice: static yelp helper for NPC reaction sounds (Pass-2 Phase 5b).
-// Rate-limits yelps globally so a pile-on of hits does not machine-gun squeaks.
+// Limits each NPC's own yelp rate (MinGapPerNpc) and caps the total across
+// all NPCs (MaxYelpsPerWindow), so a pile-on of hits neither machine-guns
+// one squeak nor drops the 7th+ ouch of the whole crowd.
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -10,22 +12,33 @@ namespace WhackySlappy.Core
 
     public static class NpcVoice
     {
-        // Global yelp limiter. Root cause 3: 3 yelps/s with a 0.12 s gap
-        // dropped ouches during pile-ons; defaults are now 6 yelps/s and
-        // a 0.08 s gap. Mutable and public because NpcVoice is a static
-        // class and cannot show [SerializeField] fields in the Inspector:
-        // SlapAudio, which the bootstrap now always creates, owns the
-        // serialized tuning and copies it into these statics in Awake
-        // (the repo's serialized-into-static pattern).
-        public static float MinGapSeconds = 0.08f;
-        public static int MaxYelpsPerWindow = 6;
+        // Yelp limiter (reworked). Root cause 3: ONE global 0.08 s gap
+        // plus a 6/s cap let one NPC mute every other NPC, dropping the
+        // 7th+ ouch of a crowd. Now each NPC has its own MinGapPerNpc
+        // gap (keyed by its follow Transform's instance ID) and the
+        // global cap is 16/s, sized to SlapAudio's 16-source voice pool.
+        // Mutable and public because NpcVoice is a static class and
+        // cannot show [SerializeField] fields in the Inspector: SlapAudio,
+        // which the bootstrap now always creates, owns the serialized
+        // tuning and copies it into these statics in Awake (the repo's
+        // serialized-into-static pattern).
+        public static float MinGapPerNpc = 0.12f;
+        public static int MaxYelpsPerWindow = 16;
         private const float WindowSeconds = 1.0f;
 
-        private static float s_nextAllowedTime;
-        // Fixed-size ring buffer of recent yelp times: no per-call allocation.
-        // Sized above the default cap (8 > 6) so a raised serialized cap
-        // is still fully windowed.
-        private static readonly float[] s_recentTimes = new float[8];
+        // Fixed-size ring of (key, time): each NPC's own last-yelp time.
+        // No per-call allocation and no growing dictionary; NPCs that
+        // fall out of the 8-entry ring can yelp again immediately, which
+        // is fine (pooled respawns get a fresh instance ID anyway).
+        private static readonly int[] s_gapKeys = new int[8];
+        private static readonly float[] s_gapTimes = new float[8];
+        private static int s_gapWriteIndex;
+
+        // Fixed-size ring buffer of recent yelp times: no per-call
+        // allocation. Sized to the cap (16 = 16 default cap): only
+        // allowed yelps are recorded, so the ring can never hold more
+        // entries than one window's worth at the cap.
+        private static readonly float[] s_recentTimes = new float[16];
         private static int s_writeIndex;
 
         // Real Ouch clips from the SoundBank, loaded once lazily on the
@@ -42,15 +55,29 @@ namespace WhackySlappy.Core
         // is picked uniformly from that tier's pool.
 
         /// <summary>
-        /// Play one NPC reaction/yelp sound, rate-limited globally.
-        /// Pass the NPC's root Transform as follow so the sound travels
-        /// with the NPC while it is flying away.
+        /// Play one NPC reaction/yelp sound: rate-limited per NPC and
+        /// capped globally across all NPCs. Pass the NPC's root
+        /// Transform as follow so the sound travels with the NPC (at
+        /// chest height) while it is flying away.
         /// </summary>
         public static void Yelp(Vector3 position, float strength, Transform follow = null,
             VoiceTier tier = VoiceTier.Mid)
         {
             float now = Time.unscaledTime; // hit-stop safe: ignores Time.timeScale
-            if (now < s_nextAllowedTime)
+
+            // Per-NPC gap: this same follow target cannot yelp twice
+            // inside MinGapPerNpc. Key 0 covers yelps with no follow
+            // target, which then share one gap as before the rework.
+            int key = follow != null ? follow.GetInstanceID() : 0;
+            float lastTime = float.NegativeInfinity;
+            for (int i = 0; i < s_gapKeys.Length; i++)
+            {
+                if (s_gapKeys[i] == key && s_gapTimes[i] > lastTime)
+                {
+                    lastTime = s_gapTimes[i];
+                }
+            }
+            if (now - lastTime < MinGapPerNpc)
             {
                 return;
             }
@@ -72,10 +99,14 @@ namespace WhackySlappy.Core
             // Prefer a real Ouch clip from the SoundBank; the procedural
             // kit below is the fallback when the bank is missing or empty.
             AudioClip ouchClip = PickOuchClip(tier);
-            float volume = Mathf.Lerp(0.4f, 1f, strength)
+            // Headroom below a slap's full blast so a crowd of yelps
+            // does not clip when many voices overlap (16-voice budget).
+            float volume = Mathf.Lerp(0.25f, 0.85f, strength)
                          * Mathf.Lerp(0.6f, 1f, SillyPhysics.Silliness);
 
-            s_nextAllowedTime = now + MinGapSeconds;
+            s_gapKeys[s_gapWriteIndex] = key;
+            s_gapTimes[s_gapWriteIndex] = now;
+            s_gapWriteIndex = (s_gapWriteIndex + 1) % s_gapKeys.Length;
             s_recentTimes[s_writeIndex] = now;
             s_writeIndex = (s_writeIndex + 1) % s_recentTimes.Length;
 
@@ -83,7 +114,9 @@ namespace WhackySlappy.Core
             {
                 // Real clips only get +/-5% jitter: the tier sets the pitch band.
                 float ouchPitch = Random.Range(0.95f, 1.05f);
-                SlapAudio.PlayClip(ouchClip, position, volume, ouchPitch, follow);
+                // Chest height, not feet: the voice rides the NPC torso.
+                SlapAudio.PlayClip(ouchClip, position, volume, ouchPitch, follow,
+                    new Vector3(0f, 1.0f, 0f));
                 return;
             }
 
@@ -104,7 +137,8 @@ namespace WhackySlappy.Core
             }
 
             // volume is fed through Play's strength parameter to scale the sound.
-            SlapAudio.Play(kind, position, volume, follow);
+            // Same chest-height follow offset as the real-clip path.
+            SlapAudio.Play(kind, position, volume, follow, new Vector3(0f, 1.0f, 0f));
         }
 
         // Returns a random non-null Ouch clip from the tier pool, the
@@ -206,16 +240,20 @@ namespace WhackySlappy.Core
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
         {
-            s_nextAllowedTime = 0f;
             // Tunables revert to defaults here; SlapAudio.Awake re-applies
             // any serialized tuning after scene load.
-            MinGapSeconds = 0.08f;
-            MaxYelpsPerWindow = 6;
+            MinGapPerNpc = 0.12f;
+            MaxYelpsPerWindow = 16;
             for (int i = 0; i < s_recentTimes.Length; i++)
             {
                 s_recentTimes[i] = float.NegativeInfinity;
             }
             s_writeIndex = 0;
+            for (int i = 0; i < s_gapTimes.Length; i++)
+            {
+                s_gapTimes[i] = float.NegativeInfinity;
+            }
+            s_gapWriteIndex = 0;
             s_ouchClips = null;
             s_ouchLoadAttempted = false;
             System.Array.Clear(s_tierClips, 0, s_tierClips.Length);

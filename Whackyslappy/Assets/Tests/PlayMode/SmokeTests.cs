@@ -85,7 +85,7 @@ namespace WhackySlappy.Tests.PlayMode
             // NpcVoice is a static helper, not a component, so it cannot be
             // found in the scene. Its wiring is SlapAudio's Awake copying
             // tuning into its public statics; check those stayed in range.
-            Assert.IsTrue(NpcVoice.MinGapSeconds > 0f && NpcVoice.MaxYelpsPerWindow > 0,
+            Assert.IsTrue(NpcVoice.MinGapPerNpc > 0f && NpcVoice.MaxYelpsPerWindow > 0,
                 "NpcVoice static tuning out of range after the bootstraps ran");
         }
 

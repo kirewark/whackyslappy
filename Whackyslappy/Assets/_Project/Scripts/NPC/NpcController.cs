@@ -399,6 +399,11 @@ namespace WhackySlappy.NPC
         // Upward-launch grace countdown, cleared like m_hangTimer.
         private float m_launchGravityGraceTimer = 0f;
 
+        // Impact-ouch cooldown shared by ground landings and side slams
+        // (OnCollisionEnter). Starts far in the past so the first hard
+        // impact yelps at once.
+        private float m_lastImpactYelpTime = -10f;
+
         // Silly physics: bounce material created once in Start; its
         // bounciness tracks SillyPhysics.BounceFactor each physics tick.
         private PhysicsMaterial m_bounceMaterial;
@@ -438,6 +443,12 @@ namespace WhackySlappy.NPC
         // into a no-op.
         private float m_health = NpcDamage.MaxHealth;
         private bool m_isDead = false;
+
+        // Cast pass: the "Hat" root NpcLook.AddHat built for this NPC
+        // (null when the NPC has no hat, and null once the hat has
+        // flown off). DetachHat rips it free as a physics prop on
+        // accepted slaps and on death.
+        private Transform m_hat;
 
         // Cached player transform: found once, reused every physics tick
         // instead of FindAnyObjectByType per tick. Unity's null check
@@ -779,42 +790,67 @@ namespace WhackySlappy.NPC
         }
 
         /// <summary>
-        /// Landing clears the silly hang-time window: once the NPC actually
-        /// touches ground (a mostly-upward contact normal against anything
-        /// that is not another NPC), the low-gravity countdown stops so it
-        /// cannot hover on contact or get its gravity cancelled again while
-        /// sitting still.
+        /// Impact reactions (Pass-2 Phase 5b, reworked): every hard
+        /// impact - launch landing, tumble, ordinary fall or side slam
+        /// against a wall/arena edge - plays a thud at the contact point
+        /// and yelps from the NPC (rule 18: impact at the impact point,
+        /// voice at the NPC). The old m_hangTimer gate meant only
+        /// hang-time launches were ever audible. Speed comes from
+        /// collision.relativeVelocity: the pre-impact closure speed,
+        /// because m_rb.linearVelocity is already damped by this
+        /// collision's bounce by the time the callback runs. A 0.35 s
+        /// cooldown plus NpcVoice's per-NPC gap keep walking, dragging
+        /// and gentle contact silent. Ground contact also clears the
+        /// silly hang-time window so the NPC cannot hover or get its
+        /// gravity cancelled again while sitting still.
         /// </summary>
         private void OnCollisionEnter(Collision collision)
         {
-            if (m_hangTimer <= 0f)
+            if (m_isDead)
                 return;
             if (collision.gameObject.layer == GameLayers.NPC)
                 return;
 
+            float speed = collision.relativeVelocity.magnitude;
             var contacts = collision.contacts;
+
+            // Ground contacts (mostly-upward normal): hard landings and
+            // tumbles react; ANY ground touch ends the hang windows,
+            // exactly as before the rework.
             for (int i = 0; i < contacts.Length; i++)
             {
-                if (contacts[i].normal.y > 0.5f)
-                {
-                    // Root cause 2: launch landings were silent. The
-                    // m_hangTimer guard above means this is a launched
-                    // NPC hitting the ground, not walking. Thud plays at
-                    // the contact point; the ouch yelps from the NPC's
-                    // own transform via the existing spatial helper
-                    // (rule 18: impact at the impact point, voice at
-                    // the NPC).
-                    float speed = m_rb != null ? m_rb.linearVelocity.magnitude : 0f;
-                    float impact = Mathf.Clamp01(speed / 15f);
-                    if (impact > 0.1f)
-                    {
-                        SlapAudio.PlayThud(contacts[i].point, impact);
-                        NpcVoice.Yelp(transform.position, impact,
-                            transform, m_voiceTier);
-                    }
+                if (contacts[i].normal.y <= 0.5f)
+                    continue;
 
-                    m_hangTimer = 0f;
-                    m_launchGravityGraceTimer = 0f; // landed: fall resumes
+                if (speed > 3f && Time.time - m_lastImpactYelpTime > 0.35f)
+                {
+                    m_lastImpactYelpTime = Time.time;
+                    float impact = Mathf.Clamp01(speed / 15f);
+                    SlapAudio.PlayThud(contacts[i].point, impact);
+                    NpcVoice.Yelp(transform.position, impact,
+                        transform, m_voiceTier);
+                }
+
+                m_hangTimer = 0f;
+                m_launchGravityGraceTimer = 0f; // landed: fall resumes
+                return;
+            }
+
+            // Side slams (wall or arena edge, near-horizontal normals):
+            // same ouch path and cooldown, higher speed gate because
+            // brushing a wall while walking is routine.
+            for (int i = 0; i < contacts.Length; i++)
+            {
+                if (Mathf.Abs(contacts[i].normal.y) > 0.5f)
+                    continue;
+
+                if (speed > 6f && Time.time - m_lastImpactYelpTime > 0.35f)
+                {
+                    m_lastImpactYelpTime = Time.time;
+                    float impact = Mathf.Clamp01(speed / 15f);
+                    SlapAudio.PlayThud(contacts[i].point, impact);
+                    NpcVoice.Yelp(transform.position, impact,
+                        transform, m_voiceTier);
                     return;
                 }
             }
@@ -971,6 +1007,10 @@ namespace WhackySlappy.NPC
                 HitZone zone = ZoneForHeight(hit.Point);
                 HitResponse r = WeightyHit.Evaluate(hit.Strength, zone);
                 ApplySlapImpulse(in hit, r);
+                // Cast pass: a real slap knocks the hat clean off the
+                // head. This branch runs only past both cooldown gates,
+                // so blocked hits never strip it.
+                DetachHat(in hit);
                 ApplyLaunchReaction(hit.Impulse, hit.Strength, r);
                 // Weight pass B: flail the limbs and kick a topple
                 // spin onto the root (see ApplyLimbHitReaction).
@@ -1176,6 +1216,54 @@ namespace WhackySlappy.NPC
             m_aggro = false;
             if (m_face != null)
                 m_face.SetExpression(NpcFace.Expression.Idle, 0f);
+        }
+
+        /// <summary>
+        /// Cast pass: knock the hat off the head as a physics prop. The
+        /// worn hat is a collider-less "Hat" root under the physics head
+        /// (NpcLook.AddHat). Reparent it world-position-stays so it keeps
+        /// its place, rotation and size (the root still carries the
+        /// head's 0.6 scale), then give it a light rigidbody and a
+        /// capsule — radius 0.5 / height 0.8 in the root's shrunken
+        /// local space, so about 0.3 m in world — and fling it with a
+        /// quarter of the slap impulse plus an upward pop, a random
+        /// tumble torque, and a 10 s despawn so hats never pile up.
+        /// </summary>
+        private void DetachHat(in SlapHitInfo hit)
+        {
+            if (m_isDead)
+                return;
+            if (m_hat == null)
+                return;
+            Transform hat = m_hat;
+            m_hat = null;
+
+            // World-position-stays: place, rotation and scale all hold,
+            // so nothing visibly pops or resizes on detach.
+            hat.SetParent(null, true);
+
+            var hatRb = hat.gameObject.AddComponent<Rigidbody>();
+            hatRb.mass = 0.4f;
+            hatRb.linearDamping = 0.1f;
+            hatRb.angularDamping = 0.4f;
+
+            // Default PhysicsMaterial: the hat just tumbles and slides,
+            // no bounce wanted on a cloth prop.
+            var col = hat.gameObject.AddComponent<CapsuleCollider>();
+            col.radius = 0.5f;
+            col.height = 0.8f;
+            col.center = new Vector3(0f, 0.1f, 0f);
+
+            hatRb.AddForceAtPosition(
+                hit.Impulse * 0.25f + Vector3.up * 2f, hit.Point,
+                ForceMode.Impulse);
+            hatRb.AddTorque(new Vector3(
+                    Random.Range(-6f, 6f), Random.Range(-6f, 6f),
+                    Random.Range(-6f, 6f)),
+                ForceMode.Impulse);
+
+            // Gone 10 s after leaving the head.
+            Object.Destroy(hat.gameObject, 10f);
         }
 
         // -------------------------------------------------------------------------
@@ -1903,6 +1991,13 @@ namespace WhackySlappy.NPC
         {
             if (m_isDead)
                 return;
+            // Cast pass: death drops the hat too. Runs before m_isDead
+            // flips because DetachHat early-outs on a dead NPC; a
+            // killing slap already stripped the hat in the accepted
+            // branch above, leaving m_hat null and this a no-op.
+            if (m_hat != null)
+                DetachHat(new SlapHitInfo(transform.position + Vector3.up,
+                    Vector3.up * 3f, SlapKind.Slap, 0.5f));
             m_isDead = true;
             m_state = State.Dead;
             m_aggro = false;
@@ -2051,8 +2146,9 @@ namespace WhackySlappy.NPC
             // Curated cast (NpcLook) replaces per-channel Random.Range,
             // which produced garish pinks and purples. The out vars live
             // here, outside the material blocks, so AddHat below can see
-            // shirt and hatIndex.
-            NpcLook.Next(out Color shirt, out Color skin, out Color hat, out int hatIndex);
+            // shirt and hatIndex; hasHat says whether this NPC wears a
+            // hat at all (3 of every 5 do).
+            NpcLook.Next(out Color shirt, out Color skin, out Color hat, out int hatIndex, out bool hasHat);
             var bodyMat = DefaultLitMaterial.Create();
             if (bodyMat != null)
             {
@@ -2145,12 +2241,16 @@ namespace WhackySlappy.NPC
                     1f / headScale.x, 1f / headScale.y, 1f / headScale.z);
             }
 
-            // Silly hat (curated cast, NpcLook): built after NpcFace.Build
-            // so the face never sweeps hat colliders, and parented to the
-            // physics head itself so the hat rides the head's whiplash
-            // through the neck joint. Hat parts destroy their colliders
-            // with DestroyImmediate on creation.
-            NpcLook.AddHat(head.transform, shirt, hatIndex);
+            // Silly hat (curated cast, NpcLook): only 3 of every 5 NPCs
+            // wear one (hasHat). Built after NpcFace.Build so the face
+            // never sweeps hat colliders; AddHat hangs every part off a
+            // "Hat" root under the physics head so the hat rides the
+            // head's whiplash through the neck joint, and hat parts
+            // destroy their colliders with DestroyImmediate on creation.
+            // Keep the returned root so the controller can DetachHat it.
+            Transform hatRoot = null;
+            if (hasHat)
+                hatRoot = NpcLook.AddHat(head.transform, shirt, hatIndex);
 
             // Plan A4: snap feet to y=0 on spawn. The foot level sits
             // kFeetBelowRoot below the pivot (the legs reach there, the
@@ -2164,6 +2264,9 @@ namespace WhackySlappy.NPC
 
             var controller = go.AddComponent<NpcController>();
             controller.m_spawner = spawner;
+            // Cast pass: hand over the hat root (null = this NPC never
+            // had a hat) so slaps and death can knock it off.
+            controller.m_hat = hatRoot;
             // Cache the physics-critical/behaviour references before any
             // controller code can run (Awake already fired ApplyLowCenter-
             // OfMass during AddComponent, and Create repeats it below).
