@@ -18,7 +18,7 @@ Read this file before you change the repo. Read `Design.md` for the game design.
 | Input | Input System 1.14 **only**. Do not use `UnityEngine.Input` (legacy is disabled). |
 | Input actions | `Whackyslappy/Assets/InputSystem_Actions.inputactions` (Player map: Move, Look, Attack, Jump, Sprint, ...) |
 | Target platform | WebGL (GitHub Pages) |
-| Unity Editor on agent host | **No.** Code is written without compiling. The user tests in the Editor. |
+| Unity Editor on agent host | **No.** Code is written without compiling. CI (lint, test, build-webgl, screenshot) is the compiler. The user tests in the Editor. |
 
 ## Folder layout
 
@@ -111,4 +111,4 @@ _Project/
 ## Hand-off notes for delegated agents
 
 - You do not see the orchestrator's conversation. This file and `Design.md` are your context.
-- Report the exact files you changed. Do not claim code works unless you compiled or ran it. Without an Editor, say "untested".
+- Report the exact files you changed. Do not claim code works unless CI ran it. End your report with `Verified: CI run <id> <result>` or `Verified: no (needs CI)`.
