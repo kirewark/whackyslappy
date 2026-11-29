@@ -15,9 +15,9 @@ namespace WhackySlappy.Tests.EditMode
         public void TierForUsesHalfOpenTierBorders()
         {
             Assert.That(WeightyHit.TierFor(0.0f), Is.EqualTo(HitTier.Reel));
-            Assert.That(WeightyHit.TierFor(0.34999f), Is.EqualTo(HitTier.Reel));
+            Assert.That(WeightyHit.TierFor(0.44999f), Is.EqualTo(HitTier.Reel));
             Assert.That(WeightyHit.TierFor(WeightyHit.ReelMax), Is.EqualTo(HitTier.Stagger));
-            Assert.That(WeightyHit.TierFor(0.69999f), Is.EqualTo(HitTier.Stagger));
+            Assert.That(WeightyHit.TierFor(0.79999f), Is.EqualTo(HitTier.Stagger));
             Assert.That(WeightyHit.TierFor(WeightyHit.StaggerMax), Is.EqualTo(HitTier.Launch));
             Assert.That(WeightyHit.TierFor(1.0f), Is.EqualTo(HitTier.Launch));
         }
@@ -25,8 +25,8 @@ namespace WhackySlappy.Tests.EditMode
         [Test]
         public void TierBordersMatchDeclaredConstants()
         {
-            Assert.That(WeightyHit.ReelMax, Is.EqualTo(0.35f).Within(1e-5f));
-            Assert.That(WeightyHit.StaggerMax, Is.EqualTo(0.70f).Within(1e-5f));
+            Assert.That(WeightyHit.ReelMax, Is.EqualTo(0.45f).Within(1e-5f));
+            Assert.That(WeightyHit.StaggerMax, Is.EqualTo(0.80f).Within(1e-5f));
         }
 
         [Test]
@@ -53,9 +53,9 @@ namespace WhackySlappy.Tests.EditMode
             HitZone[] zones = { HitZone.Head, HitZone.Torso, HitZone.Legs };
             float[][] samples =
             {
-                new[] { 0.0f, 0.1f, 0.2f, 0.3f, 0.34999f },  // inside Reel
-                new[] { 0.35f, 0.45f, 0.55f, 0.65f, 0.69999f },  // inside Stagger
-                new[] { 0.70f, 0.8f, 0.9f, 0.95f, 1.0f },  // inside Launch
+                new[] { 0.0f, 0.1f, 0.2f, 0.3f, 0.44999f },  // inside Reel
+                new[] { 0.45f, 0.55f, 0.65f, 0.75f, 0.79999f },  // inside Stagger
+                new[] { 0.80f, 0.85f, 0.9f, 0.95f, 1.0f },  // inside Launch
             };
             foreach (HitZone zone in zones)
             {
@@ -80,26 +80,29 @@ namespace WhackySlappy.Tests.EditMode
                         zone + " at strength " + s);
                 }
             }
-            // Cap lowered 0.85 -> 0.45 after the 10-15 m launch playtest.
-            Assert.That(WeightyHit.MaxImpulseScale, Is.EqualTo(0.45f).Within(1e-5f));
+            // Cap: 0.85 -> 0.45 after the 10-15 m launch playtest, then
+            // 0.45 -> 0.40 this pass while toning light/medium slaps down.
+            Assert.That(WeightyHit.MaxImpulseScale, Is.EqualTo(0.40f).Within(1e-5f));
         }
 
         [Test]
-        public void ImpulseBandsAreMonotonicAndContiguous()
+        public void ImpulseBandsAreMonotonicWithStepUpAtLaunchBorder()
         {
-            // Band ladder pinned: Reel 0.15-0.25, Stagger 0.25-0.35,
-            // Launch 0.35-0.45, cap 0.45. Each tier's top equals the next
-            // tier's bottom (contiguous) and every band rises (monotonic).
-            Assert.That(WeightyHit.ReelImpulseMin, Is.EqualTo(0.15f).Within(1e-5f));
-            Assert.That(WeightyHit.ReelImpulseMax, Is.EqualTo(0.25f).Within(1e-5f));
-            Assert.That(WeightyHit.StaggerImpulseMin, Is.EqualTo(0.25f).Within(1e-5f));
-            Assert.That(WeightyHit.StaggerImpulseMax, Is.EqualTo(0.35f).Within(1e-5f));
-            Assert.That(WeightyHit.LaunchImpulseMin, Is.EqualTo(0.35f).Within(1e-5f));
-            Assert.That(WeightyHit.LaunchImpulseMax, Is.EqualTo(0.45f).Within(1e-5f));
-            Assert.That(WeightyHit.MaxImpulseScale, Is.EqualTo(0.45f).Within(1e-5f));
+            // Band ladder pinned: Reel 0.06-0.12, Stagger 0.12-0.22,
+            // Launch 0.25-0.40, cap 0.40. Reel's top equals Stagger's bottom
+            // (contiguous), but Stagger's top sits BELOW Launch's bottom: the
+            // 0.22 -> 0.25 step-up reserves flight for very hard, fast slaps.
+            // Every band still rises (monotonic) and impulse never drops.
+            Assert.That(WeightyHit.ReelImpulseMin, Is.EqualTo(0.06f).Within(1e-5f));
+            Assert.That(WeightyHit.ReelImpulseMax, Is.EqualTo(0.12f).Within(1e-5f));
+            Assert.That(WeightyHit.StaggerImpulseMin, Is.EqualTo(0.12f).Within(1e-5f));
+            Assert.That(WeightyHit.StaggerImpulseMax, Is.EqualTo(0.22f).Within(1e-5f));
+            Assert.That(WeightyHit.LaunchImpulseMin, Is.EqualTo(0.25f).Within(1e-5f));
+            Assert.That(WeightyHit.LaunchImpulseMax, Is.EqualTo(0.40f).Within(1e-5f));
+            Assert.That(WeightyHit.MaxImpulseScale, Is.EqualTo(0.40f).Within(1e-5f));
 
             Assert.That(WeightyHit.ReelImpulseMax, Is.EqualTo(WeightyHit.StaggerImpulseMin));
-            Assert.That(WeightyHit.StaggerImpulseMax, Is.EqualTo(WeightyHit.LaunchImpulseMin));
+            Assert.That(WeightyHit.LaunchImpulseMin, Is.GreaterThan(WeightyHit.StaggerImpulseMax));
             Assert.That(WeightyHit.LaunchImpulseMax, Is.EqualTo(WeightyHit.MaxImpulseScale));
             Assert.That(WeightyHit.ReelImpulseMin, Is.LessThan(WeightyHit.ReelImpulseMax));
             Assert.That(WeightyHit.StaggerImpulseMin, Is.LessThan(WeightyHit.StaggerImpulseMax));
@@ -112,7 +115,7 @@ namespace WhackySlappy.Tests.EditMode
             // A strength ladder through both borders: root impulse must be
             // non-decreasing as strength crosses Reel -> Stagger -> Launch.
             float[] ladder =
-                { 0.10f, 0.34f, 0.34999f, 0.35f, 0.55f, 0.69999f, 0.70f, 0.95f, 1.0f };
+                { 0.10f, 0.44f, 0.44999f, 0.45f, 0.65f, 0.79999f, 0.80f, 0.95f, 1.0f };
             HitZone[] zones = { HitZone.Head, HitZone.Torso, HitZone.Legs };
             foreach (HitZone zone in zones)
             {
@@ -152,23 +155,23 @@ namespace WhackySlappy.Tests.EditMode
         [Test]
         public void ZoneMultipliersShapeSpinUpBiasAndImpulse()
         {
-            // Launch tier at strength 1: base Spin 1.0, UpBias 0.15, Impulse 0.45
-            // (both lowered after the 10-15 m launch playtest; Spin unchanged).
+            // Launch tier at strength 1: base Spin 1.0, UpBias 0.12, Impulse
+            // 0.40 (lowered again this pass; Spin unchanged since playtest).
             Assert.That(WeightyHit.Evaluate(1.0f, HitZone.Head).SpinScale,
                 Is.EqualTo(1.2f).Within(1e-5f));
             Assert.That(WeightyHit.Evaluate(1.0f, HitZone.Torso).SpinScale,
                 Is.EqualTo(1.0f).Within(1e-5f));
             Assert.That(WeightyHit.Evaluate(1.0f, HitZone.Legs).SpinScale,
                 Is.EqualTo(0.6f).Within(1e-5f));
-            // LegsUpBiasMultiplier 0.5 x LaunchUpBias 0.15.
+            // LegsUpBiasMultiplier 0.5 x LaunchUpBias 0.12.
             Assert.That(WeightyHit.Evaluate(1.0f, HitZone.Legs).UpBias,
-                Is.EqualTo(0.075f).Within(1e-5f));
+                Is.EqualTo(0.06f).Within(1e-5f));
             Assert.That(WeightyHit.Evaluate(1.0f, HitZone.Torso).UpBias,
-                Is.EqualTo(0.15f).Within(1e-5f));
+                Is.EqualTo(0.12f).Within(1e-5f));
             Assert.That(WeightyHit.Evaluate(1.0f, HitZone.Head).ImpulseScale,
-                Is.EqualTo(0.45f * 0.85f).Within(1e-5f));
+                Is.EqualTo(0.40f * 0.85f).Within(1e-5f));
             Assert.That(WeightyHit.Evaluate(1.0f, HitZone.Legs).ImpulseScale,
-                Is.EqualTo(0.45f * 0.7f).Within(1e-5f));
+                Is.EqualTo(0.40f * 0.7f).Within(1e-5f));
             // Reel has no up bias at all.
             Assert.That(WeightyHit.Evaluate(0.2f, HitZone.Torso).UpBias, Is.EqualTo(0.0f));
         }
