@@ -898,16 +898,18 @@ namespace WhackySlappy.NPC
         public event System.Action<NpcController> Died;
 
         /// <summary>
-        /// Called by the slap system when this NPC is hit.
-        /// Applies impulse and switches to Tumbling state.
+        /// State reaction for an accepted slap: switches to Tumbling and
+        /// arms the hit-cooldown. No physics here — the impulse itself is
+        /// applied once in the OnHit path (see ApplySlapImpulse).
         /// </summary>
         public void OnSlapped(Vector3 impulse, Vector3 point)
         {
-            // Ignore if we are in hit-cooldown (prevent double hits).
+            // Defensive: OnHit already gates accepted hits, but direct
+            // callers must not bypass the hit-cooldown (no double hits).
             if (m_hitCooldownTimer > 0f)
                 return;
 
-            // Force is applied by the slap hand; here we only change state.
+            // State change only; the OnHit path owns the impulse.
 
             m_state = State.Tumbling;
             ClearAggro();
@@ -919,9 +921,10 @@ namespace WhackySlappy.NPC
         /// <summary>
         /// Explicit interface entry point: SlapHand and LegSweep call OnHit
         /// through ISlappable, and interface default methods are not callable
-        /// on the concrete type, so we dispatch on Kind here. Slap keeps the
-        /// existing OnSlapped path (the hand applies its own force); Sweep
-        /// runs the new trip handler below.
+        /// on the concrete type, so we dispatch on Kind here. Slap runs the
+        /// reaction below, which OWNS the impulse application (the hand
+        /// delivers the raw hit without touching physics); Sweep runs the
+        /// trip handler below.
         /// </summary>
         void ISlappable.OnHit(in SlapHitInfo hit)
         {
@@ -945,58 +948,63 @@ namespace WhackySlappy.NPC
             }
             else
             {
-                // Slap path: the hand has already applied the (silliness-
-                // scaled) impulse; run the existing state reaction, then add
-                // the silly launch layer only when the hit was actually
-                // accepted (OnSlapped ignores hits during cooldown).
-                bool accepted = m_hitCooldownTimer <= 0f;
+                // Slap path: a hit during the slap hit-cooldown does
+                // nothing at all — no impulse, no reaction, no damage —
+                // matching the sweep gates above. The hand no longer
+                // applies raw force, so a blocked hit leaves the NPC
+                // completely untouched (there is no subtract-back left).
+                if (m_hitCooldownTimer > 0f)
+                    return;
+
+                // State/ragdoll reaction (no physics here).
                 OnSlapped(hit.Impulse, hit.Point);
-                if (accepted)
+
+                // WeightyHit pass: this NPC owns the slap impulse and
+                // applies it ONCE at the contact point (ApplySlapImpulse),
+                // replacing the old hand-applies-raw + subtract-back chain.
+                // Map the hit height to the same zones the height
+                // reactions already use (no duplicated thresholds), then
+                // let hit strength pick the tier — slow swings reel, fast
+                // swings launch.
+                HitZone zone = ZoneForHeight(hit.Point);
+                HitResponse r = WeightyHit.Evaluate(hit.Strength, zone);
+                ApplySlapImpulse(in hit, r);
+                ApplyLaunchReaction(hit.Impulse, hit.Strength, r);
+                // Weight pass B: flail the limbs and kick a topple
+                // spin onto the root (see ApplyLimbHitReaction).
+                ApplyLimbHitReaction(in hit);
+                // Feedback A: height-zoned reaction atop the baseline,
+                // now tier- and zone-scaled through WeightyHit.
+                ApplyHitHeightReaction(hit.Impulse, hit.Strength, zone, r);
+
+                // Feedback B: upward slap -> suspend the tumble-gravity
+                // bonus and hold hang >= 0.25 s while the grace runs.
+                float impMag = hit.Impulse.magnitude;
+                if (impMag > 1e-6f && hit.Impulse.y > 0.35f * impMag)
                 {
-                    // WeightyHit pass: map the hit height to the same zones
-                    // the height reactions already use (no duplicated
-                    // thresholds), then let hit strength pick the tier —
-                    // slow swings reel, fast swings launch.
-                    HitZone zone = ZoneForHeight(hit.Point);
-                    HitResponse r = WeightyHit.Evaluate(hit.Strength, zone);
-                    ApplyWeightyHitCorrection(in hit, r);
-                    ApplyLaunchReaction(hit.Impulse, hit.Strength, r);
-                    // Weight pass B: flail the limbs and kick a topple
-                    // spin onto the root (see ApplyLimbHitReaction).
-                    ApplyLimbHitReaction(in hit);
-                    // Feedback A: height-zoned reaction atop the baseline,
-                    // now tier- and zone-scaled through WeightyHit.
-                    ApplyHitHeightReaction(hit.Impulse, hit.Strength, zone, r);
-
-                    // Feedback B: upward slap -> suspend the tumble-gravity
-                    // bonus and hold hang >= 0.25 s while the grace runs.
-                    float impMag = hit.Impulse.magnitude;
-                    if (impMag > 1e-6f && hit.Impulse.y > 0.35f * impMag)
-                    {
-                        m_launchGravityGraceTimer = m_launchGravityGraceTime;
-                        m_hangTimer = Mathf.Max(m_hangTimer, 0.25f);
-                    }
-
-                    NpcVoice.Yelp(transform.position, hit.Strength, transform, m_voiceTier);
-                    // Facial reaction only for accepted hits; cooldown-gated
-                    // slaps stay expression-free. m_face is a MonoBehaviour:
-                    // explicit null check, never ?..
-                    if (m_face != null)
-                        m_face.SetExpression(NpcFace.Expression.Hit, 0.8f);
-
-                    // Scoring: fired before health so the hit is always
-                    // counted, even when this same slap lands the kill.
-                    AnyHit?.Invoke(this, hit.Strength, false);
-
-                    // Health (Phase 2b): an accepted slap subtracts
-                    // NpcDamage damage; a sweep never reaches this branch,
-                    // and Compute returns 0 for any non-slap kind anyway.
-                    // Zero health kills the NPC in place.
-                    m_health = NpcDamage.Apply(m_health,
-                        NpcDamage.Compute(hit.Kind, hit.Strength));
-                    if (NpcDamage.IsDead(m_health))
-                        Die();
+                    m_launchGravityGraceTimer = m_launchGravityGraceTime;
+                    m_hangTimer = Mathf.Max(m_hangTimer, 0.25f);
                 }
+
+                NpcVoice.Yelp(transform.position, hit.Strength, transform, m_voiceTier);
+                // Facial reaction only for accepted hits; cooldown-gated
+                // slaps stay expression-free. m_face is a MonoBehaviour:
+                // explicit null check, never ?..
+                if (m_face != null)
+                    m_face.SetExpression(NpcFace.Expression.Hit, 0.8f);
+
+                // Scoring: fired before health so the hit is always
+                // counted, even when this same slap lands the kill.
+                AnyHit?.Invoke(this, hit.Strength, false);
+
+                // Health (Phase 2b): an accepted slap subtracts
+                // NpcDamage damage; a sweep never reaches this branch,
+                // and Compute returns 0 for any non-slap kind anyway.
+                // Zero health kills the NPC in place.
+                m_health = NpcDamage.Apply(m_health,
+                    NpcDamage.Compute(hit.Kind, hit.Strength));
+                if (NpcDamage.IsDead(m_health))
+                    Die();
             }
         }
 
@@ -1542,26 +1550,24 @@ namespace WhackySlappy.NPC
             return HitZone.Torso;
         }
 
-        /// <summary>WeightyHit: corrects the root impulse the hand already
-        /// applied (NpcController runs after SlapHand). A counter-impulse of
-        /// (ImpulseScale - 1) x raw leaves an effective root impulse of
-        /// ImpulseScale x raw (0.175..0.85 by tier and zone): slow swings
-        /// reel the NPC in place, fast swings still launch it. UpBias adds
-        /// an upward launch component scaled by the same impulse magnitude
-        /// the hand scales its launch with.</summary>
-        private void ApplyWeightyHitCorrection(in SlapHitInfo hit, in HitResponse r)
+        /// <summary>WeightyHit: this NPC owns the slap impulse — SlapHand
+        /// and PhotoMode deliver the raw SlapHitInfo without touching
+        /// physics. The applied root impulse is ImpulseScale x raw
+        /// (0.15..0.45 before zone multipliers): slow swings reel the NPC
+        /// in place, fast swings still launch it. UpBias adds an upward
+        /// launch component scaled by the same impulse magnitude. Applied
+        /// ONCE at the contact point, not the COM: the off-centre hit is
+        /// what pitches and spins the body (this replaces the old hand-
+        /// applies-raw + NPC-subtracts-(ImpulseScale-1) chain). WakeUp
+        /// first: AddForce on a sleeping body does nothing.</summary>
+        private void ApplySlapImpulse(in SlapHitInfo hit, in HitResponse r)
         {
             float mag = hit.Impulse.magnitude;
             if (mag <= 1e-6f)
                 return;
 
             m_rb.WakeUp();
-            // Applied at the contact point, not the COM: SlapHand applied
-            // the raw impulse with AddForceAtPosition at hit.Point, so the
-            // counter-impulse must act there too to cancel the angular part
-            // of the surplus as well as the linear part (sign is already
-            // negative when ImpulseScale < 1, so it subtracts).
-            m_rb.AddForceAtPosition(hit.Impulse * (r.ImpulseScale - 1f),
+            m_rb.AddForceAtPosition(hit.Impulse * r.ImpulseScale,
                 hit.Point, ForceMode.Impulse);
             if (r.UpBias > 0f)
                 m_rb.AddForce(Vector3.up * (r.UpBias * mag), ForceMode.Impulse);

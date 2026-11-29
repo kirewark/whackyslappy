@@ -8,9 +8,10 @@ namespace WhackySlappy.Core
     /// <summary>
     /// Hit feedback: camera kick (pitch/roll) and hit-stop.
     /// Design 3.7: ~1-2 degrees, recovers in 0.1 s.
-    /// Hit-stop (default on, toggled with F1): timeScale 0.05 for ~0.05 s,
-    /// but only for strong hits (strength >= m_hitStopMinStrength); weak
-    /// hits get the kick without freezing time.
+    /// Hit-stop (default on, toggled with F1): requests timeScale 0.05 for
+    /// ~0.05 s from TimeScaleController (the single timeScale owner), only
+    /// for strong hits (strength >= m_hitStopMinStrength); weak hits get the
+    /// kick without freezing time.
     /// Lives on the camera pivot. In LateUpdate it reads the controller's
     /// base pitch and adds a decaying kick offset on top, after the FPS
     /// controller has written its pose in Update, so the two never fight.
@@ -51,14 +52,12 @@ namespace WhackySlappy.Core
         private bool m_kickActive;
 
         private Coroutine m_hitStopCoroutine;
-        private bool m_inHitStop;
-        private float m_originalTimeScale = 1f;
 
         /// <summary>
         /// Call this on every hit to trigger camera kick and hit-stop.
         /// Safe against overlapping calls: the kick accumulates, and a hit
-        /// during hit-stop restarts the freeze timer without recapturing
-        /// the already-slowed timeScale.
+        /// during hit-stop just restarts the freeze timer through
+        /// TimeScaleController.
         /// </summary>
         public static void Trigger(float strength = 1f)
         {
@@ -89,10 +88,10 @@ namespace WhackySlappy.Core
             m_kickActive = true;
 
             // Hit-stop: a new strong hit restarts the timer. Stopping the
-            // running coroutine skips its restore line, but m_inHitStop
-            // stays true, so the restart keeps the real timeScale and stays
-            // frozen. Weak hits (or F1-off) take the else branch and end any
-            // freeze early rather than starting one.
+            // running coroutine skips its SetHitStop(false), but the restart
+            // immediately re-requests the freeze, so the game never un-freezes
+            // between hits. Weak hits (or F1-off) take the else branch and end
+            // any freeze early rather than starting one.
             if (m_hitStopCoroutine != null)
             {
                 StopCoroutine(m_hitStopCoroutine);
@@ -105,47 +104,37 @@ namespace WhackySlappy.Core
             }
             else
             {
-                RestoreTimeScale();
+                TimeScaleController.SetHitStop(false);
             }
         }
 
         private IEnumerator HitStopCoroutine()
         {
-            // Capture the real timeScale only when not already frozen, so a
-            // re-trigger during hit-stop cannot store the slowed value.
-            // Time.fixedDeltaTime is left alone: physics just steps less often.
-            if (!m_inHitStop)
-            {
-                m_originalTimeScale = Time.timeScale;
-                m_inHitStop = true;
-            }
-            Time.timeScale = m_hitStopTimeScale;
+            // The freeze goes through the single owner: request the slow
+            // scale now; the owner resolves pause/hit-stop/normal on every
+            // change. Time.fixedDeltaTime is left alone: physics just steps
+            // less often instead of smaller.
+            TimeScaleController.SetHitStop(true, m_hitStopTimeScale);
 
             // Wait in realtime: scaled time is nearly frozen, so a scaled
             // WaitForSeconds would take ~20x longer than intended.
             yield return new WaitForSecondsRealtime(m_hitStopDuration);
 
             m_hitStopCoroutine = null;
-            RestoreTimeScale();
-        }
-
-        private void RestoreTimeScale()
-        {
-            if (!m_inHitStop) return;
-            m_inHitStop = false;
-            Time.timeScale = m_originalTimeScale;
+            TimeScaleController.SetHitStop(false);
         }
 
         private void OnDisable()
         {
-            // Disabling stops the coroutine, so restore here or the game
-            // stays frozen forever. We never self-disable during hit-stop.
-            RestoreTimeScale();
+            // Disabling stops the coroutine before its SetHitStop(false) can
+            // run, so release the request here or the game stays slow-motion
+            // forever. We never self-disable during hit-stop.
+            TimeScaleController.SetHitStop(false);
         }
 
         private void OnDestroy()
         {
-            RestoreTimeScale();
+            TimeScaleController.SetHitStop(false);
         }
 
         private void Update()
@@ -162,7 +151,7 @@ namespace WhackySlappy.Core
                         StopCoroutine(m_hitStopCoroutine);
                         m_hitStopCoroutine = null;
                     }
-                    RestoreTimeScale();
+                    TimeScaleController.SetHitStop(false);
                 }
             }
         }

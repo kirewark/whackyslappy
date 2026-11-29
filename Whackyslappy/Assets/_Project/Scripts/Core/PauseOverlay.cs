@@ -4,8 +4,8 @@ namespace WhackySlappy.Core
 {
     /// <summary>Click-to-play / paused OnGUI screen, WebGL-player-only like PhotoMode:
     /// shown while the pointer is unlocked (the browser boots unlocked and Escape
-    /// releases it) and photo mode is off, freezing timeScale to 0 until a left
-    /// click re-locks the cursor via FirstPersonController.HandleCursorLock.</summary>
+    /// releases it) and photo mode is off, pausing through TimeScaleController
+    /// until a left click re-locks the cursor via FirstPersonController.HandleCursorLock.</summary>
     public class PauseOverlay : MonoBehaviour
     {
         [SerializeField] private int m_titleFontSize = 42;
@@ -27,11 +27,12 @@ namespace WhackySlappy.Core
 
         private void Update()
         {
+            // Only show/hide transitions touch time — the single owner
+            // TimeScaleController re-applies the freeze whenever hit-stop
+            // changes while paused, so no per-frame "keep frozen" poll here.
             bool show = ShouldShow();
-            if (show && !m_shown) { m_shown = true; Time.timeScale = 0f; }
-            else if (!show && m_shown) { m_shown = false; m_played = true; Time.timeScale = 1f; }
-            else if (m_shown && Time.timeScale != 0f)
-                Time.timeScale = 0f; // HitFeedback hit-stop restores timeScale mid-pause; keep frozen.
+            if (show && !m_shown) { m_shown = true; TimeScaleController.SetPaused(true); }
+            else if (!show && m_shown) { m_shown = false; m_played = true; TimeScaleController.SetPaused(false); }
         }
 
         private static bool ShouldShow()
@@ -50,7 +51,7 @@ namespace WhackySlappy.Core
 
         private void Restore()
         {
-            if (m_shown) { m_shown = false; Time.timeScale = 1f; }
+            if (m_shown) { m_shown = false; TimeScaleController.SetPaused(false); }
         }
 
         private void OnGUI()

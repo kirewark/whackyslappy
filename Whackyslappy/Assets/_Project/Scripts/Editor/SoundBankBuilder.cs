@@ -51,7 +51,15 @@ namespace WhackySlappy.EditorTools
                 ApplyImportSettings(AssetDatabase.GUIDToAssetPath(importGuid));
             }
 
-            // Pass 2: load the clips and sort them into the bank arrays by name prefix.
+            // Pass 2: load the clips and sort them into the bank arrays by
+            // FOLDER, not by hard-coded name lists: every clip dropped under
+            // Audio/Ouch lands in the Ouch pool, every clip under Audio/Slap
+            // lands in a slap pool. The only remaining name rule splits the
+            // slap folder: names containing "_Hard"/"_Thud" (the heavy stick
+            // family) go to SlapHard, everything else to SlapLight.
+            string slapFolder = AudioFolder + "/Slap/";
+            string ouchFolder = AudioFolder + "/Ouch/";
+
             List<AudioClip> lightClips = new List<AudioClip>();
             List<AudioClip> hardClips = new List<AudioClip>();
             List<AudioClip> ouchClips = new List<AudioClip>();
@@ -63,20 +71,19 @@ namespace WhackySlappy.EditorTools
                 AudioClip clip = AssetDatabase.LoadAssetAtPath<AudioClip>(clipPath);
                 if (clip == null) continue;
 
-                if (fileName.StartsWith("Slap_Crisp", StringComparison.Ordinal) ||
-                    fileName.StartsWith("Slap_Cartoon", StringComparison.Ordinal) ||
-                    fileName.StartsWith("Slap_Whip", StringComparison.Ordinal))
+                if (clipPath.StartsWith(slapFolder, StringComparison.Ordinal))
                 {
-                    lightClips.Add(clip);
+                    if (fileName.IndexOf("_Hard", StringComparison.Ordinal) >= 0 ||
+                        fileName.IndexOf("_Thud", StringComparison.Ordinal) >= 0)
+                    {
+                        hardClips.Add(clip);
+                    }
+                    else
+                    {
+                        lightClips.Add(clip);
+                    }
                 }
-                else if (fileName.StartsWith("Slap_Hard", StringComparison.Ordinal) ||
-                         fileName.StartsWith("Slap_Thud", StringComparison.Ordinal))
-                {
-                    hardClips.Add(clip);
-                }
-                else if (fileName.StartsWith("Ouch_", StringComparison.Ordinal) ||
-                         fileName.StartsWith("Oof_", StringComparison.Ordinal) ||
-                         fileName.StartsWith("Aah_", StringComparison.Ordinal))
+                else if (clipPath.StartsWith(ouchFolder, StringComparison.Ordinal))
                 {
                     ouchClips.Add(clip);
                 }

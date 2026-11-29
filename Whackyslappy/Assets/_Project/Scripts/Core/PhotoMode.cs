@@ -240,15 +240,14 @@ namespace WhackySlappy.Core
                 }
                 else if (m_shot == "getup" && scenarioNpc != null)
                 {
-                    // Knock it flat through the real hit path: OnSlapped
-                    // only flips state (the slap hand normally applies the
-                    // force), so shove sideways high on the torso first,
-                    // then feed the same SlapHitInfo to ISlappable.
-                    Rigidbody rb = scenarioNpc.GetComponent<Rigidbody>();
+                    // Knock it flat through the real hit path: the NPC owns
+                    // the impulse application (NpcController.OnHit applies
+                    // the WeightyHit-scaled impulse at the given point), so
+                    // just feed it a sideways, torso-high, max-strength
+                    // SlapHitInfo — same net shove as the old manual shove
+                    // plus the correction pass, now applied exactly once.
                     Vector3 impulse = Vector3.forward * 14f;
                     Vector3 point = scenarioNpc.transform.position + Vector3.up * 1.3f;
-                    if (rb != null)
-                        rb.AddForceAtPosition(impulse, point, ForceMode.Impulse);
                     ((ISlappable)scenarioNpc).OnHit(new SlapHitInfo(point, impulse, SlapKind.Slap, 1f));
                 }
 

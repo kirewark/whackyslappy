@@ -13,13 +13,17 @@ namespace WhackySlappy.Core
         /// <summary>Path under Resources/ that Load() uses.</summary>
         public const string ResourceName = "SoundBank";
 
-        /// <summary>Light slap sounds (Slap_Crisp, Slap_Cartoon, Slap_Whip).</summary>
+        /// <summary>Light slap sounds: every clip under Audio/Slap except the
+        /// heavy family (names containing _Hard/_Thud).</summary>
         public AudioClip[] SlapLight = new AudioClip[0];
 
-        /// <summary>Heavy slap sounds (Slap_Hard, Slap_Thud).</summary>
+        /// <summary>Heavy slap sounds: Audio/Slap clips whose names contain
+        /// _Hard or _Thud.</summary>
         public AudioClip[] SlapHard = new AudioClip[0];
 
-        /// <summary>Reaction sounds (Ouch_*, Oof_01, Aah_01).</summary>
+        /// <summary>Reaction sounds: every clip under Audio/Ouch (Ouch_,
+        /// Oof_, Aah_, Hurt_, Ouchie_, Boing_ — each with _Low/_Mid/_High
+        /// pitch variants).</summary>
         public AudioClip[] Ouch = new AudioClip[0];
 
         /// <summary>Returns the sound bank from Resources, or null if it was never built.</summary>

@@ -2,8 +2,8 @@
 
 **Genre:** First-person physics slap comedy
 **Platform:** Web (WebGL, GitHub Pages)
-**Engine:** Unity 6000.1.0f1, Built-in render pipeline
-**Status:** Prototype v0 — core gameplay loop only
+**Engine:** Unity 6000.3.27f2, Built-in render pipeline
+**Status:** Prototype — core gameplay loop plus ratified post-v0 features (see 1.1)
 
 ---
 
@@ -19,12 +19,27 @@ The prototype has three systems:
 
 ### Out of scope (do not build)
 
-- Scoring, points, combos, waves, high scores.
 - Progression, upgrades, unlocks, more weapons.
-- Menus, HUD (except a crosshair), intro text.
-- NPC attacks, player health, win or lose state.
+- Player health, win or lose state.
+- Menus beyond the pause overlay, intro text.
 - Final art, animation rigs, music.
-- CI/CD and WebGL deploy (next phase, not this document).
+
+### 1.1 Ratified post-v0 features (shipped; these override the v0 exclusions)
+
+- **Scoring / combo HUD** (`ScoreKeeper` + `ScoreHud`): hit points times a
+  combo multiplier capped at x5, flat +100 KO bonus, on-screen `COMBO xN` line.
+- **Pause overlay** (`PauseOverlay`): Esc pauses, click resumes. WebGL player
+  only (inert in Editor/test players).
+- **NPC combat**: aggro inside 8 m (drops only past 13 m, hysteresis) → chase
+  → telegraphed **no-damage** strike (camera bump + whoosh sound). NPC health
+  100; slap damage scales with hit strength; death leaves a passive-ragdoll
+  corpse (max 6 corpses).
+- **Articulated 10-rigidbody rig** with physics head (see 4.1).
+- **Leg sweep** second attack (right mouse button).
+- **`WeightyHit` strength tiers & hit zones** (see 3.5.1).
+- **Expanded `SoundBank`** (`SlapLight` / `SlapHard` / `Ouch` families,
+  pitch variants) with a **Custom 2–40 m rolloff** curve (see 3.7).
+- CI/CD, WebGL build, staging and screenshot pipeline are live (see `AGENTS.md`).
 
 ---
 
@@ -40,7 +55,8 @@ Walk up to NPC → Swing hand → Hand physically hits NPC → NPC tumbles / fli
 4. If the hand touches an NPC, physics applies an impulse at the **contact point**. A faster hand hits harder. A hit off-center makes the NPC spin.
 5. The NPC loses balance, tumbles, and slides or flies.
 6. If the NPC stays on the platform, it stands back up after a short time.
-7. If the NPC falls off the platform, it despawns. A new NPC spawns after 2–4 s.
+7. If the NPC falls off the platform, it despawns. A new NPC appears on the
+   spawner's cadence (see 4.4).
 
 ---
 
@@ -94,6 +110,15 @@ npcBody.AddForceAtPosition(direction * magnitude, contactPoint, ForceMode.Impuls
 - Because the force is applied at the contact point, hits on the head or shoulder make the NPC spin. Do not add fake spin for v0.
 - After the hit, the NPC switches to the **Tumbling** state (see 4.3).
 
+### 3.5.1 Shipped: `WeightyHit` strength tiers & hit zones
+
+`WeightyHit` maps a hit's strength (clamped 0–1) to a reaction tier —
+**Reel** / **Stagger** / **Launch** — with per-tier impulse scale, up-bias
+and spin, and modifies the response by body **hit zone** (head hits kick
+the head on its neck, low hits sweep at the feet). Impulse ownership is
+unified: the root impulse is applied once in the `NpcController.OnHit`
+path (`ApplySlapImpulse`); reaction code never touches the root impulse.
+
 ### 3.6 Starting tuning values
 
 Put all of these on the component as `[SerializeField]` fields. Expect to change them during play tests.
@@ -115,6 +140,14 @@ Rough check: the strike moves about 1 m in 0.12 s ≈ 8 m/s → 12 N·s on a 1.5
 - Small camera kick on hit (≈ 1–2°, recovers in 0.1 s).
 - Optional hit-stop: freeze `Time.timeScale` at 0.05 for ≈ 0.04 s. Make this a toggle so we can compare.
 
+Shipped since v0: slap and ouch sounds come from the expanded `SoundBank`
+(`SlapLight` / `SlapHard` / `Ouch` families with pitch variants), played by
+`SlapAudio` with a **Custom rolloff curve, 2 m flat knee to 40 m silence**
+(`Logarithmic` ignores maxDistance, hence Custom). NPC voice sources follow
+their NPC. Hit-stop and pause both route through `TimeScaleController`, the
+**single owner of `Time.timeScale`** (pause wins over hit-stop; they can
+never fight).
+
 ---
 
 ## 4. NPCs
@@ -131,6 +164,13 @@ Rough check: the strike moves about 1 m in 0.12 s ≈ 8 m/s → 12 N·s on a 1.5
 
 A wobbly head on a joint, or a full ragdoll, is a **later** option. Use one rigidbody first, and only add joints if the single body does not feel funny enough.
 
+Shipped since v0: `NpcBodyBuilder` articulates the NPC into **10 rigidbodies** —
+torso root, a physics head on a neck `CharacterJoint` (35° swing / 25° twist),
+and upper/lower arm and leg capsules per side (8 limb bodies) joined with
+`CharacterJoint`s. Pairwise collisions between body parts are ignored so the
+joints do not self-collide. The torso root stays the **only balance body**;
+limbs and head are dead weight that flail on hits.
+
 ### 4.2 Balance
 
 An upright NPC stays standing with a **self-righting torque** (like an inflatable punching clown):
@@ -144,24 +184,36 @@ Apply it in `FixedUpdate`, only in the Idle and Wander states. Freeze nothing. T
 ### 4.3 States
 
 ```
-Wander → (hit) → Tumbling → (still, on ground) → GettingUp → Wander
-                    └→ (below kill height) → Despawn → respawn after 2–4 s
+Wander → (hit) → Tumbling → (still, on ground / 3.5 s timeout) → GettingUp → Wander
+                    ├→ (health 0) → Dead (passive corpse, max 6 alive corpses)
+                    └→ (below kill height) → Despawn → respawn (spawner cadence, see 4.4)
 ```
 
 | State | Behavior |
 |-------|----------|
 | **Wander** | Walk slowly toward the player (≈ 1.0 m/s) with `AddForce`. Self-righting on. Stop pushing when closer than 1.2 m. |
 | **Tumbling** | No self-righting, no walking. Pure physics. Ignore new hits for 0.1 s to stop double hits. |
-| **GettingUp** | Starts when speed < 0.3 m/s for 1.0 s and the NPC is on the ground. Self-righting on with extra strength until upright, then Wander. |
+| **GettingUp** | Starts when speed < 0.3 m/s for 1.0 s and the NPC is on the ground, or after a 3.5 s tumble timeout. Self-righting on with extra strength until upright, then Wander. |
 | **Despawn** | When the NPC's Y < −10 m. Destroy (or return to a pool). Ask the spawner for a replacement. |
 
 A hit during Wander or GettingUp sends the NPC to Tumbling.
 
+Shipped since v0 (`NpcController`, `NpcAggro`, `NpcStrike`, `NpcDamage`):
+
+- **Aggro / chase**: inside 8 m the NPC aggros (hysteresis — drops aggro
+  only past 13 m) and chases; chase steering runs inside the Wander state.
+- **Strike**: at melee range the NPC plays a telegraphed, **no-damage**
+  strike (camera bump + whoosh sound) — a threat, not a health system.
+- **Health / death**: 100 health; slap damage scales with hit strength
+  (~5 weak / ~3 full-strength slaps to KO). A kill sets the **Dead** state
+  (passive ragdoll corpse, face Dizzy/Dead) and adds the KO bonus.
+
 ### 4.4 Spawner
 
-- Keep **5** NPCs alive at the same time (tunable).
-- Spawn at random points on the platform, at least 6 m from the player.
-- Respawn delay: random 2–4 s.
+Shipped tuning (`NpcSpawner`): keep **4** NPCs alive max, one replacement
+spawn per 3 s, at least **12 m** from the player (the 40 m arena makes this
+reachable) and at least **2.5 m** from any registered corpse; max **6**
+corpses (oldest is culled FIFO). v0 start values were 5 alive / 6 m.
 
 ---
 
@@ -185,7 +237,7 @@ The player does not push NPCs by walking into them in v0. The slap is the only i
 
 | Item | Setup |
 |------|-------|
-| Platform | Flat floor, 20 m × 20 m, over empty space. |
+| Platform | Flat floor, **40 m × 40 m** (`GameBootstrap.FloorSize = 40f`), over empty space. |
 | Edges | No walls for NPCs. Slapping NPCs off the edge is the payoff. |
 | Player fence | Invisible walls on layer `PlayerBlocker` around the edge. They block the player only. |
 | Kill height | Y = −10 m (NPCs below this despawn). |
@@ -218,6 +270,10 @@ All input comes from `Assets/InputSystem_Actions.inputactions`, map `Player`.
 | Sprint | `Sprint` | Left Shift |
 | Slap | `Attack` | Left mouse button |
 
+Shipped input tuning (`SlapHand`, `LegSweep`): **hold** left mouse to charge
+aim (drag steers the swing, mouse-look slows to 35% while held); **right
+mouse = leg sweep** at the NPC's legs.
+
 ---
 
 ## 8. Debug tools (for tuning, not for players)
@@ -232,7 +288,7 @@ These tools help us tune the feel. They are not a score.
 
 ## 9. Technical specs
 
-- **Unity:** 6000.1.0f1. **Render pipeline:** Built-in.
+- **Unity:** 6000.3.27f2 (see `ProjectSettings/ProjectVersion.txt`). **Render pipeline:** Built-in.
 - **Input:** Input System 1.14 only. Do not use the legacy `Input` class.
 - **Physics:** PhysX, fixed timestep 0.02 s (default). Try 0.01667 s if fast hits feel inconsistent.
 - **Target:** WebGL 2.0, Chrome / Firefox / Edge, 60 fps on a mid-range laptop.
