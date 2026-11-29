@@ -940,6 +940,7 @@ namespace WhackySlappy.NPC
                 if (m_hitCooldownTimer > 0f || m_sweepCooldownTimer > 0f)
                     return;
                 OnSwept(in hit);
+                ImpactBurst.Spawn(hit.Point, hit.Strength);
                 NpcVoice.Yelp(transform.position, hit.Strength, transform, m_voiceTier);
 
                 // Scoring: the sweep passed both cooldown gates, so it is
@@ -958,6 +959,7 @@ namespace WhackySlappy.NPC
 
                 // State/ragdoll reaction (no physics here).
                 OnSlapped(hit.Impulse, hit.Point);
+                ImpactBurst.Spawn(hit.Point, hit.Strength);
 
                 // WeightyHit pass: this NPC owns the slap impulse and
                 // applies it ONCE at the contact point (ApplySlapImpulse),
@@ -2046,10 +2048,15 @@ namespace WhackySlappy.NPC
             body.transform.localPosition = new Vector3(0f, 0.45f, 0f);
             body.transform.localScale = new Vector3(0.7f, 0.45f, 0.7f);
             body.layer = GameLayers.NPC;
+            // Curated cast (NpcLook) replaces per-channel Random.Range,
+            // which produced garish pinks and purples. The out vars live
+            // here, outside the material blocks, so AddHat below can see
+            // shirt and hatIndex.
+            NpcLook.Next(out Color shirt, out Color skin, out Color hat, out int hatIndex);
             var bodyMat = DefaultLitMaterial.Create();
             if (bodyMat != null)
             {
-                bodyMat.color = new Color(Random.Range(0.3f, 1f), Random.Range(0.3f, 1f), Random.Range(0.3f, 1f));
+                bodyMat.color = shirt;
                 body.GetComponent<Renderer>().material = bodyMat;
             }
 
@@ -2062,7 +2069,7 @@ namespace WhackySlappy.NPC
             var headMat = DefaultLitMaterial.Create();
             if (headMat != null)
             {
-                headMat.color = new Color(Random.Range(0.3f, 1f), Random.Range(0.3f, 1f), Random.Range(0.3f, 1f));
+                headMat.color = skin;
                 head.GetComponent<Renderer>().material = headMat;
             }
 
@@ -2137,6 +2144,13 @@ namespace WhackySlappy.NPC
                 face.transform.localScale = new Vector3(
                     1f / headScale.x, 1f / headScale.y, 1f / headScale.z);
             }
+
+            // Silly hat (curated cast, NpcLook): built after NpcFace.Build
+            // so the face never sweeps hat colliders, and parented to the
+            // physics head itself so the hat rides the head's whiplash
+            // through the neck joint. Hat parts destroy their colliders
+            // with DestroyImmediate on creation.
+            NpcLook.AddHat(head.transform, shirt, hatIndex);
 
             // Plan A4: snap feet to y=0 on spawn. The foot level sits
             // kFeetBelowRoot below the pivot (the legs reach there, the

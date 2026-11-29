@@ -28,10 +28,12 @@ namespace WhackySlappy.Core
         // dome: the earlier emission-keyword dome created a shader
         // variant WebGL builds strip, rendering BLACK over the clear
         // colour.
-        // Subdued sun palette: overcast-ish blue-grey sky, hazy horizon,
-        // softer ambient and a dimmer warm sun (was a bright cloudless day).
-        private static readonly Color SkyColor = new Color(0.58f, 0.68f, 0.80f);
-        private static readonly Color HorizonHaze = new Color(0.66f, 0.74f, 0.82f);
+        // Bright clear-day blue: the old grey-blue read as flat empty fog,
+        // and the cloud dressing (SkyDressing) needs a bluer canvas.
+        // HorizonHaze stays CLOSE to SkyColor (rule above: fogged geometry
+        // melts in without a seam; still no skybox and no sky dome).
+        private static readonly Color SkyColor = new Color(0.52f, 0.66f, 0.88f);
+        private static readonly Color HorizonHaze = new Color(0.70f, 0.79f, 0.88f);
         private static readonly Color AmbientSky = new Color(0.46f, 0.56f, 0.70f);
         private static readonly Color AmbientEquator = new Color(0.55f, 0.55f, 0.50f);
         private static readonly Color AmbientGround = new Color(0.28f, 0.25f, 0.22f);
@@ -63,17 +65,20 @@ namespace WhackySlappy.Core
         /// </summary>
         public static Vector3 SpawnDoorForward { get; private set; }
 
-        // Fog is back but close in: starts just past the play area and is
-        // fully opaque by 85 m, so horizon objects beyond the fog end
-        // simply melt into the haze instead of showing hard edges.
-        private const float FogStart = 14f;
-        private const float FogEnd = 85f;
-        // Far plane for every camera: the 400 m ground plane's corners
-        // (~283 m from the origin) sit well inside it, and linear fog
-        // (opaque by 85 m) hides anything past that anyway.
+        // Fog spans the park: near props stay crisp, far geometry melts
+        // into the haze. The end is pulled out to 200 m because the sky
+        // dressing (clouds, sun disc) sits at 120-190 m and must not be
+        // fully fogged out.
+        private const float FogStart = 25f;
+        private const float FogEnd = 200f;
+        // Far plane for every camera: covers the sky dressing (clouds at
+        // 120..190 m, sun disc at 220 m); ground past it is far beyond
+        // the fog end (opaque at 200 m) so any clipping is invisible.
         private const float CameraFarPlane = 500f;
         private const float SunIntensity = 0.85f;
-        private const float GroundPlaneSize = 400f;
+        // With fog end at 200 m the plane edge must stay fogged out:
+        // 800 m wide, so even its corners (~566 m) sit past the fog.
+        private const float GroundPlaneSize = 800f;
         // One grass texture tile spans 8 m of world, so the light/dark
         // mowing bands baked two-per-tile are about 4 m wide in world space.
         private const float GrassTileWorldSize = 8f;
@@ -93,6 +98,7 @@ namespace WhackySlappy.Core
             CreatePathBorder(arenaRoot);
             GrassTufts.Build(arenaRoot, GraphicsQuality.Level);
             ArenaProps.Build(arenaRoot);
+            ArenaDressing.Build(arenaRoot);
             ParkHorizon.Build(arenaRoot);
 
             // Small NPC spawn house just outside the south floor edge;
@@ -108,6 +114,11 @@ namespace WhackySlappy.Core
             CombineInto(arenaRoot, "ArenaProps", true, "Tree_");
             CombineInto(arenaRoot, "Horizon", true, "MeadowPatch");
             CombineInto(arenaRoot, "Horizon", false, "TreeTrunk");
+
+            // Dress the empty sky last: cloud ring + sun disc behind all
+            // park geometry. It chunks its own lumps, so it is outside
+            // the prop CombineInto calls above.
+            SkyDressing.Build(arenaRoot);
         }
 
         /// <summary>
@@ -115,8 +126,8 @@ namespace WhackySlappy.Core
         /// single plain sky colour. No dome mesh, no emission keyword,
         /// no extra shader variant — a WebGL build with only the stock
         /// lit variant still shows the clear colour. Far planes are
-        /// raised to CameraFarPlane so the 400 m ground plane never
-        /// clips.
+        /// raised to CameraFarPlane so the horizon and the sky dressing
+        /// never clip.
         /// </summary>
         private static void ApplySky(GameObject arenaRoot)
         {
@@ -134,7 +145,7 @@ namespace WhackySlappy.Core
 
         /// <summary>
         /// Trilight ambient light plus linear fog. The fog colour is
-        /// close to the camera clear colour, so the hills and the 400 m
+        /// close to the camera clear colour, so the hills and the 800 m
         /// meadow plane fade out before
         /// their edges ever show against the sky.
         /// </summary>
@@ -280,8 +291,8 @@ namespace WhackySlappy.Core
         /// Wide plain meadow-green plane (no texture: low contrast, so the
         /// tiled grass inside the arena reads as a mown lawn). Visual only:
         /// its collider is removed and its top face sits just under the
-        /// floor top (y = -0.05). 400 m wide so its far edge sits well
-        /// beyond the fog end (85 m) and never shows a hard line.
+        /// floor top (y = -0.05). 800 m wide so its far edge sits well
+        /// beyond the fog end (200 m) and never shows a hard line.
         /// </summary>
         private static void CreateGroundPlane(GameObject arenaRoot)
         {
@@ -373,7 +384,7 @@ namespace WhackySlappy.Core
         /// their objects. Random-tint props (rocks, hills, canopies) are
         /// left out. Untested in the Unity editor (Roslyn-compiled).
         /// </summary>
-        private static void CombineInto(GameObject arenaRoot,
+        internal static void CombineInto(GameObject arenaRoot,
             string childRootName, bool shadowsOn, params string[] prefixes)
         {
             Transform childRoot = arenaRoot.transform.Find(childRootName);
