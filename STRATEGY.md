@@ -48,10 +48,12 @@ build define, so the portfolio build never grows a shop button.
 
 Goal: a build that looks deliberate in a screenshot and explains itself in ten seconds.
 
-**Status 2026-11-29:** F1–F6 and G1–G5 shipped (PR #44, merged). The package lives in `portfolio/`
-and plays from any host that sends `Content-Encoding: gzip` on `game/Build/*.gz`. F7 (ambient bed)
-and the F8 perf gate are still open; the perf gate needs `?fps=1` numbers from a real GPU machine,
-because the build host renders in software.
+**Status 2026-11-29 (later):** Track A is complete. F1-F6 and G1-G5 shipped and merged; the owner judged
+audio and frame rate good, so F7 and the F8 gate are closed by verdict rather than by a `?fps=1` number.
+Hosting decision: Decompression Fallback stays **off**, so `portfolio/` needs a host that sends
+`Content-Encoding: gzip` — `portfolio/deploy/nginx-whacky.conf` is the drop-in for that. GitHub Pages is
+out, and that is settled.
+
 
 Constraints that make this harder than it looks:
 - No imported art, models, textures, fonts or music (repo rule: procedural C# and primitives only).
