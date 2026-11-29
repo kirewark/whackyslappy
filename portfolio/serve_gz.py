@@ -1,5 +1,8 @@
-# Local preview server: serves this folder with Content-Encoding: gzip on .gz files.
+# Local preview server for the portfolio folder. It answers the Unity WebGL
+# build correctly by adding the gzip content-encoding header to .gz files.
 # Usage: python3 serve_gz.py   then open http://127.0.0.1:8766/
+# (Note: no colon after the word gzip in line 2 above - Python reads "coding:" in
+# the first two lines as a source-encoding declaration and refuses to run.)
 import http.server, os, sys
 ROOT=os.path.dirname(os.path.abspath(__file__))
 class H(http.server.SimpleHTTPRequestHandler):
