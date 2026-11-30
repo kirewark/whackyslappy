@@ -80,6 +80,17 @@ _Project/
   takes photo-mode shots `?shot=overview|slap|getup` (4 frames each at 0.25/0.75/1.5/3 s).
   Artifact `screenshots-<sha>` holds the frames, `smoke.json` telemetry and `summary.md`.
 
+`.github/workflows/release.yml` runs nightly at 08:37 UTC. It takes the newest green `ci`
+run on `main`, runs scripted prechecks, then asks Claude for a verdict:
+
+- `approve`: tags a version, attests the build, makes a GitHub Release. The web VM deploys it
+  within 5 minutes.
+- `fix`: opens an issue labelled `ai-review`. That is a fix ticket.
+- `escalate`: opens an issue labelled `needs-erik` and holds the release in the environment
+  `production-manual` until Erik says yes or no.
+
+How the gate works and how its models are set: `.github/ai-review/README.md`.
+
 ## Agent workflow rules
 
 - Never edit anything under `.github/` (the `lint` job enforces this).
