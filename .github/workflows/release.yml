@@ -1,0 +1,318 @@
+name: release
+# AI release gate. Runs once a night (and from the Actions tab on demand) on the newest green `ci`
+# run from a push to main. Scheduled runs always use the workflow on main, and the review and
+# release environments only accept main, so a branch cannot change the gate that reviews it.
+# It reuses that ci run's WebGL build and browser evidence: no second build, and the reviewer judges
+# the exact bytes that ship. One review a night batches the day's pushes into one model call.
+#
+#   prepare  newest green build; already reviewed? anything new since the last release? version?
+#   review   prechecks (scripts) + model verdicts: approve | fix | escalate   (.github/ai-review/)
+#            which models, in what order: .github/ai-review/models.toml (or the AI_REVIEW_CHAIN variable)
+#   fix      issue labelled ai-review for Hermes; no release
+#   escalate issue labelled needs-erik; the publish job waits in production-manual. Hermes tells Erik
+#            (Discord) and approves or rejects the waiting deployment on Erik's word.
+#   publish  provenance attestation + tag + GitHub Release. VM 112 pulls it within 5 minutes.
+#
+# Approvals release on their own. Kill switch: set the repo variable HOLD_RELEASES to 'true' and every
+# release waits in production-manual like an escalation.
+# Plan: /root/plans/release-gate-and-web-vm-plan.md on PVE1.
+on:
+  schedule:
+    - cron: "37 8 * * *"      # UTC: 2:37 am in Chicago in winter (CST), 3:37 am in summer (CDT)
+  workflow_dispatch:
+    inputs:
+      again:
+        description: "Review the newest build again even if the gate already reviewed it (after a model change, say)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: release              # one at a time; a newer run queues, and replaces any run already queued
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read                      # find the newest green ci run
+      statuses: read                     # has the gate already reviewed that commit?
+    outputs:
+      go: ${{ steps.v.outputs.go }}
+      ci_run: ${{ steps.ci.outputs.ci_run }}
+      head_sha: ${{ steps.ci.outputs.head_sha }}
+      version: ${{ steps.v.outputs.version }}
+      prev_tag: ${{ steps.v.outputs.prev_tag }}
+      prev_sha: ${{ steps.v.outputs.prev_sha }}
+      breaking: ${{ steps.v.outputs.breaking }}
+    steps:
+      - name: Newest green ci build on main
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" \
+            --jq '.workflow_runs[0] // {} | "\(.id // "") \(.head_sha // "")"')
+          read -r ci_run head <<< "$run" || true
+          if ! [[ "${ci_run:-}" =~ ^[0-9]+$ && "${head:-}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "No green ci run from a push to main yet. Nothing to review." >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          { echo "ci_run=$ci_run"; echo "head_sha=$head"; } >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        if: steps.ci.outputs.head_sha != ''
+        with:
+          ref: ${{ steps.ci.outputs.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Version since the gate's last release
+        id: v
+        if: steps.ci.outputs.head_sha != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ steps.ci.outputs.head_sha }}
+          AGAIN: ${{ inputs.again }}
+        run: |
+          set -euo pipefail
+          out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
+          git merge-base --is-ancestor "$HEAD_SHA" origin/main || { echo "::error::$HEAD_SHA is not on main"; exit 1; }
+
+          # The last release this workflow made (author github-actions[bot]) and the commit it shipped.
+          # Not `git describe`: agents can push v* tags, and a planted tag would shrink the reviewed diff.
+          last=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" --jq \
+            '[.[] | select(.author.login == "github-actions[bot]" and (.draft | not))][0] // {} | "\(.tag_name // "") \(.target_commitish // "")"')
+          read -r prev prev_sha <<< "$last" || true
+          if [ -n "${prev:-}" ]; then
+            [[ "$prev" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$prev_sha" =~ ^[0-9a-f]{40}$ ]] \
+              || { echo "::error::Unexpected last release: '$prev' at '$prev_sha'"; exit 1; }
+            git merge-base --is-ancestor "$prev_sha" "$HEAD_SHA" \
+              || { echo "::error::$prev ($prev_sha) is not in main's history. Was main rewritten?"; exit 1; }
+            if [ "$prev_sha" = "$HEAD_SHA" ] || git diff --quiet "$prev_sha" "$HEAD_SHA" -- Whackyslappy/; then
+              echo "Nothing that ships changed since $prev. No release." >> "$GITHUB_STEP_SUMMARY"
+              out go false; exit 0
+            fi
+            subjects=$(git log --format=%s "$prev_sha..$HEAD_SHA")
+            bodies=$(git log --format=%b "$prev_sha..$HEAD_SHA")
+            IFS=. read -r major minor patch <<< "${prev#v}"
+            if grep -qE '^feat(\([^)]*\))?!?:' <<< "$subjects"; then version="v$major.$((minor + 1)).0"
+            else version="v$major.$minor.$((patch + 1))"; fi
+          else
+            prev=""; prev_sha=""; subjects=$(git log --format=%s "$HEAD_SHA"); bodies=""
+            version="v0.1.0"
+          fi
+          # Already reviewed? The review job marks each commit it decides on with an `ai-release-gate`
+          # status from github-actions[bot] (statuses from anyone else are ignored, so a fake one cannot
+          # skip a review). If nothing under Whackyslappy/ changed since the newest marked commit, the
+          # model would only see the same game again: stop. This is what keeps a night with no new game
+          # code, or a fix request nobody has acted on yet, at zero tokens.
+          if [ "${AGAIN:-false}" != true ]; then
+            for c in $(git rev-list --max-count=200 "$HEAD_SHA" ${prev_sha:+"^$prev_sha"}); do
+              seen=$(gh api "repos/$GITHUB_REPOSITORY/commits/$c/statuses?per_page=100" --jq \
+                '[.[] | select(.context == "ai-release-gate" and .creator.login == "github-actions[bot]")][0].description // ""')
+              [ -z "$seen" ] && continue
+              if git diff --quiet "$c" "$HEAD_SHA" -- Whackyslappy/; then
+                echo "Nothing that ships changed since \`${c:0:7}\` was reviewed ($seen). No model call." >> "$GITHUB_STEP_SUMMARY"
+                out go false; exit 0
+              fi
+              break
+            done
+          fi
+          breaking=false
+          if grep -qE '^[a-z]+(\([^)]*\))?!:' <<< "$subjects" || grep -q 'BREAKING CHANGE' <<< "$bodies"; then breaking=true; fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$version" >/dev/null; then
+            echo "::error::Tag $version already exists but has no release from this workflow. Delete the tag, then re-run."
+            exit 1
+          fi
+          out go true; out version "$version"; out prev_tag "$prev"; out prev_sha "$prev_sha"; out breaking "$breaking"
+          echo "Candidate **$version** (previous: ${prev:-none}), commit \`$HEAD_SHA\`, ci run ${{ steps.ci.outputs.ci_run }}" >> "$GITHUB_STEP_SUMMARY"
+
+  review:
+    needs: prepare
+    if: needs.prepare.outputs.go == 'true'
+    runs-on: ubuntu-latest               # GitHub-hosted: no route to the home network
+    environment: ai-review               # holds ANTHROPIC_API_KEY; deployment branch: main only
+    permissions:
+      contents: read
+      actions: read                      # artifacts of the ci run
+      issues: read                       # count open fix requests
+      statuses: write                    # mark the commit as reviewed
+    outputs:
+      verdict: ${{ steps.review.outputs.verdict }}
+    env:
+      HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PREV_TAG: ${{ needs.prepare.outputs.prev_tag }}
+      PREV_SHA: ${{ needs.prepare.outputs.prev_sha }}
+      BREAKING: ${{ needs.prepare.outputs.breaking }}
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - name: Code under review (read as data, never run)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.head_sha }}
+          fetch-depth: 0
+          path: src
+          persist-credentials: false
+      - name: Gate scripts from this workflow's own commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: _gate
+          sparse-checkout: .github/ai-review
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: webgl-${{ needs.prepare.outputs.head_sha }}
+          path: art
+          run-id: ${{ needs.prepare.outputs.ci_run }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: screenshots-${{ needs.prepare.outputs.head_sha }}
+          path: shots
+          run-id: ${{ needs.prepare.outputs.ci_run }}
+          github-token: ${{ github.token }}
+      - name: Install gitleaks (pinned, checksum verified)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gl.tgz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gl.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gl.tgz" -C "$RUNNER_TEMP" gitleaks
+      - name: Collect evidence and package the build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITLEAKS: ${{ runner.temp }}/gitleaks
+        run: bash _gate/.github/ai-review/collect.sh src art shots evidence
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install --quiet "anthropic>=2.14,<3"
+      - name: Verdict
+        id: review
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AI_REVIEW_CHAIN: ${{ vars.AI_REVIEW_CHAIN }}     # optional; empty = the chain in models.toml
+        run: python -I _gate/.github/ai-review/review.py evidence _gate/.github/ai-review/models.toml
+      - name: Mark the commit as reviewed (so later nights skip it)
+        if: always() && steps.review.outputs.verdict != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERDICT: ${{ steps.review.outputs.verdict }}
+          DECIDED_BY: ${{ steps.review.outputs.decided_by }}
+        run: |
+          case "$VERDICT" in approve) state=success;; fix) state=failure;; *) state=pending;; esac
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state="$state" -f context=ai-release-gate \
+            -f description="$VERSION: $VERDICT ($DECIDED_BY)" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-package
+          path: |
+            evidence/whackyslappy-webgl.tar.gz
+            evidence/whackyslappy-webgl.tar.gz.sha256
+          retention-days: 30
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ai-verdict
+          path: |
+            evidence/verdict.*
+            evidence/issue.md
+          retention-days: 90
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: review-evidence
+          path: |
+            evidence
+            !evidence/whackyslappy-webgl.tar.gz
+          retention-days: 30
+
+  fix:
+    needs: [prepare, review]
+    if: needs.review.outputs.verdict == 'fix'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ai-verdict
+          path: verdict
+      - name: Issue for Hermes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          gh label create ai-review --repo "$GITHUB_REPOSITORY" --color D93F0B \
+            --description "Fix requested by the AI release gate" 2>/dev/null || true
+          gh issue create --repo "$GITHUB_REPOSITORY" --label ai-review \
+            --title "AI release gate: fix before $VERSION" --body-file verdict/issue.md
+
+  escalate:
+    needs: [prepare, review]
+    if: needs.review.outputs.verdict == 'escalate'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ai-verdict
+          path: verdict
+      - name: Issue for Erik
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          gh label create needs-erik --repo "$GITHUB_REPOSITORY" --color B60205 \
+            --description "The AI release gate needs the owner" 2>/dev/null || true
+          gh issue create --repo "$GITHUB_REPOSITORY" --label needs-erik --assignee kirewark \
+            --title "AI release gate: $VERSION needs your decision" --body-file verdict/issue.md
+
+  publish:
+    needs: [prepare, review]
+    if: needs.review.outputs.verdict == 'approve' || needs.review.outputs.verdict == 'escalate'
+    runs-on: ubuntu-latest
+    # Escalations always wait for Erik's word (relayed by Hermes). Approvals go straight out unless HOLD_RELEASES is 'true'.
+    environment: ${{ (needs.review.outputs.verdict == 'approve' && vars.HOLD_RELEASES != 'true') && 'production' || 'production-manual' }}
+    permissions:
+      contents: write                    # tag + release
+      id-token: write                    # provenance signing
+      attestations: write
+    env:
+      HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      VERDICT: ${{ needs.review.outputs.verdict }}
+      HOLD_RELEASES: ${{ vars.HOLD_RELEASES }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-package
+          path: pkg
+      - uses: actions/download-artifact@v8
+        with:
+          name: ai-verdict
+          path: verdict
+      - name: The package is the one that was reviewed
+        run: cd pkg && sha256sum -c whackyslappy-webgl.tar.gz.sha256
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: pkg/whackyslappy-webgl.tar.gz
+      - name: Tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            cat verdict/verdict.md; echo
+            if [ "$VERDICT" = escalate ]; then echo "_Escalated by the gate; released after the repository owner approved it._"
+            elif [ "$HOLD_RELEASES" = true ]; then echo "_Approved by the gate and confirmed by the repository owner (releases were on hold)._"
+            else echo "_Released automatically on the gate's approval._"; fi
+          } > notes.md
+          gh release create "$VERSION" pkg/whackyslappy-webgl.tar.gz pkg/whackyslappy-webgl.tar.gz.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$HEAD_SHA" --title "$VERSION" --notes-file notes.md --latest
+          echo "Released **$VERSION**. VM 112 picks it up within 5 minutes." >> "$GITHUB_STEP_SUMMARY"

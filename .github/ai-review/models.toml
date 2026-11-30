@@ -1,0 +1,51 @@
+# Which models review a release, and in what order. Read by review.py on every run.
+# How to swap models, and what each setting does: README.md in this folder.
+#
+# chain: the models asked, in order. The next one is asked only when the one before it answers
+#        "escalate"; the last answer stands. One entry means no second opinion.
+#        The repository variable AI_REVIEW_CHAIN (for example "haiku,sonnet") replaces this list
+#        without a commit, but it can only name entries defined below.
+chain = ["sonnet", "opus"]
+
+# Every entry starts from these values and may override any of them.
+[defaults]
+provider = "anthropic"     # the only provider review.py implements today
+effort = "high"            # low | medium | high | xhigh | max; thinking counts as output tokens
+max_tokens = 16000         # room for thinking plus the JSON verdict
+server_fallback = true     # if the model declines, Anthropic retries on its default fallback model
+max_images = 4             # screenshots sent with the diff; each costs about 1.5K input tokens
+prompt = "prompt.md"       # instructions file in this folder
+
+# Prices are USD per million tokens. They only feed the cost line in the run summary and
+# verdict.json; the bill comes from the Anthropic Console. Checked 2026-11-29.
+
+[models.sonnet]
+model = "claude-sonnet-5-5"
+label = "Claude Sonnet 5.5"
+price_in = 2.00
+price_out = 10.00
+
+[models.opus]
+model = "claude-opus-5-5"
+label = "Claude Opus 5.5"
+price_in = 4.00
+price_out = 20.00
+
+# Spares: not in the chain. Add one to chain (or AI_REVIEW_CHAIN) to use it.
+
+[models.haiku]
+model = "claude-haiku-5-5"
+label = "Claude Haiku 5.5"
+effort = "medium"
+server_fallback = false    # Haiku 5.5 has no server-side fallback
+price_in = 0.10
+price_out = 0.50
+long_prompt_tokens = 100000  # prompts above this are billed at the _long prices
+price_in_long = 0.50
+price_out_long = 2.50
+
+[models.fable]
+model = "claude-fable-5-2"
+label = "Claude Fable 5.2"
+price_in = 8.00
+price_out = 40.00
