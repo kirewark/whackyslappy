@@ -44,7 +44,7 @@ namespace WhackySlappy.Core
         // Gameplay hold is about two 60 fps frames; photo mode holds
         // long enough for the CI screenshot to land inside the flash.
         [SerializeField] private float m_gameplayHold = 0.033f;
-        [SerializeField] private float m_photoHold = 0.6f;
+        [SerializeField] private float m_photoHold = 3f;
         [SerializeField] private float m_minInterval = 0.4f;
         [SerializeField] private Color m_frameColor = Color.black;
 
