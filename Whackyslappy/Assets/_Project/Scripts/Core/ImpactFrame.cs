@@ -104,6 +104,17 @@ namespace WhackySlappy.Core
             m_block = new MaterialPropertyBlock();
         }
 
+        /// <summary>Photo mode exists only in the WebGL player build, so the
+        /// photo-mode hold must be compile-gated the same way.</summary>
+        private static float HoldSeconds(float gameplayHold, float photoHold)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return PhotoMode.Active ? photoHold : gameplayHold;
+#else
+            return gameplayHold;
+#endif
+        }
+
         private void TriggerPulse()
         {
             if (m_applied)
@@ -111,7 +122,7 @@ namespace WhackySlappy.Core
                 // Already shocking: extend the deadline, never re-apply
                 // (re-Finding renderers mid-pulse could adopt a just-
                 // spawned NPC and then restore it wrong).
-                float hold = PhotoMode.Active ? m_photoHold : m_gameplayHold;
+                float hold = HoldSeconds(m_gameplayHold, m_photoHold);
                 float extended = Time.unscaledTime + hold;
                 if (extended > m_deadline)
                     m_deadline = extended;
@@ -211,7 +222,7 @@ namespace WhackySlappy.Core
             }
 
             m_deadline = Time.unscaledTime +
-                (PhotoMode.Active ? m_photoHold : m_gameplayHold);
+                HoldSeconds(m_gameplayHold, m_photoHold);
             m_applied = true;
             return true;
         }
