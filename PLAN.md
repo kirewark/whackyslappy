@@ -64,13 +64,45 @@ landed in a different shape: license secrets are in place, deploy is LAN staging
   `http://staging.lan/whacky/<branch>/`.
 - [x] E5 Screenshot gate: Playwright boot check + `?shot=overview|slap|getup` frames and
   `smoke.json` telemetry; artifact `screenshots-<sha>`.
-- [ ] E6 Deploy `main` to GitHub Pages (public playable build).
-- [ ] E7 Embed the playable build on the portfolio site.
-- [ ] E8 Release job: tag + release artifacts on merge to `main`.
-- [ ] E9 WebGL load-time budget + build compression (the decompression fallback changes
-  `ProjectSettings/` → needs owner approval).
-- [ ] E10 CI performance budget check from the `?fps=1` telemetry (Design 11: 60 fps).
-- [ ] E11 Strike/kill photo shot: the owner adds the scenario to the CI `SHOTS` list.
+- [–] E6 Deploy `main` to GitHub Pages — DROPPED by the owner (2026-11-28). Never re-propose.
+- [x] E7 Embed the playable build on the portfolio site — shipped as the self-contained
+  `portfolio/` folder (G1–G5) and as release → `/games/whackyslappy/` on VM 112 (`DEPLOY.md`).
+- [x] E8 Release job — `.github/workflows/release.yml` (nightly AI review gate) published
+  `v0.1.0` on 2026-12-02. Agents never tag or release.
+- [x] E9 WebGL compression — DECIDED, do not change: Gzip with Decompression Fallback OFF;
+  the host sends `Content-Encoding: gzip` and `application/wasm`.
+- [x] E10 Performance gate — closed by owner playtest verdict ("fps seems good"), no number on record.
+- [–] E11 Strike/kill photo shot — dropped by the owner (2026-11-29).
+
+## Phase H — Impact feel (hit-stop tiers)
+
+Requested by the owner 2026-12-03 (reference: "hitstop" explainer images).
+Goal: the strongest slap must *feel* heavy — a short held moment, nothing more.
+The black-and-white impact frame was tried and **dropped by the owner after playtesting**
+(2026-12-03); only the banded hit-stop ships.
+
+What already exists: `Core/HitFeedback.cs` requests one flat hit-stop (timeScale 0.05 for
+0.05 s) for any hit at strength ≥ 0.6, through `Core/TimeScaleController` (the only owner of
+`Time.scale`; pause wins over hit-stop). `NPC/WeightyHit.cs` already tiers hits
+`Reel / Stagger / Launch` and pins the borders in EditMode tests.
+
+- [ ] **H1 Hit-stop tiers** (`Core/HitFeedback.cs`): replace the one global hit-stop with a
+  band plan, so the freeze scales with the hit:
+  weak (< 0.60) none; stagger 0.60–0.85 → timeScale 0.05 for 0.06 s;
+  launch (≥ 0.85) → timeScale 0.02 for 0.10 s.
+  Pure static mapping pinned by EditMode tests (borders, clamps, 0.25 s maximum hold).
+  Restore never rises above 1, a pause still wins, and a cancelled stop always releases
+  its request first (no stuck slow motion).
+- [x] **H2 Impact frame** — **DROPPED by the owner 2026-12-03** after playtesting
+  ("after playtesting i no longer like the impact frame...lets pull that out but retain the hit
+  feel/hitstop"). The code was removed; never re-propose the shock frame. H1 hit-stop stays.
+- [x] **H3 Verification**: the `slap` CI frame shows the hit-stop pose with the boot frame
+  unchanged, and photo-mode telemetry keeps its standing heights. A 6-frame band cannot be
+  judged from a still, so the owner judges the feel on staging with the `?fps=1` overlay.
+
+Done when: a launch-tier slap freezes the world for ~0.1 s, weak hits are unchanged, and no
+request is left behind after the pulse (no stuck slow motion, pause still wins).
 
 ## Order
 A (A5 first if blind) → B → user play test → C → D → E. Phase E can run in parallel any time after A.
+H runs after Track A (F/G done) and before the portfolio release refresh.

@@ -260,20 +260,8 @@ namespace WhackySlappy.Core
                     if (m_shot == "slap" && scenarioNpc != null && i == 10)
                         scenarioNpc.AggroEnabled = true;
 
-                    // Phase H: the scripted tap above is weaker than the
-                    // launch band, so fire the strongest-hit feedback through
-                    // the real entry point at the very start of the shot;
-                    // with the 3 s photo-mode hold, every capture of this
-                    // shot then sits inside the pulse and shows the impact
-                    // frame and the launch-tier hit-stop instead of only the
-                    // plain swing.
-                    if (m_shot == "slap" && i == 0)
-                        HitFeedback.Trigger(1f);
-
                     yield return new WaitForSecondsRealtime(kSampleInterval);
-                    Debug.Log("[shot] state " +
-                        BuildStateJson().TrimEnd('}') + ",\"impact\":" +
-                        (ImpactFrame.Active ? "1" : "0") + "}");
+                    Debug.Log("[shot] state " + BuildStateJson());
                 }
 
                 Debug.Log("[shot] done");

@@ -54,6 +54,12 @@ Hosting decision: Decompression Fallback stays **off**, so `portfolio/` needs a 
 `Content-Encoding: gzip` — `portfolio/deploy/nginx-whacky.conf` is the drop-in for that. GitHub Pages is
 out, and that is settled.
 
+**Status 2026-12-03:** the owner asked for two feel features after the first public build (`v0.1.0`):
+banded **hit-stop** and a black-and-white **impact frame** on the strongest slaps. Phase H in
+`PLAN.md` carries the numbers. After playtesting on staging the owner **dropped the impact frame**
+and kept the hit-stop, so only the banded hit-stop ships. That was the last gameplay change before
+the portfolio page and `portfolio/game/` are refreshed from a green artifact for the final release.
+
 
 Constraints that make this harder than it looks:
 - No imported art, models, textures, fonts or music (repo rule: procedural C# and primitives only).
