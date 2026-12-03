@@ -1,4 +1,3 @@
-using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -27,14 +26,15 @@ namespace WhackySlappy.Core
     /// main-colour property, the one Material.color aliases repo-wide),
     /// so no runtime material is touched.
     ///
-    /// The hold runs on UNSCALED realtime (WaitForSecondsRealtime with
-    /// a deadline recomputed from Time.unscaledTime, the HitFeedback
-    /// hit-stop loop) because hit-stop drops Time.timeScale to ~0.02
-    /// on the same slap. A second Trigger while active only extends the
+    /// The hold runs on UNSCALED realtime: Update() checks a deadline
+    /// held on Time.unscaledTime (never deltaTime) because hit-stop
+    /// drops Time.timeScale to ~0.02 on the same slap, and a coroutine
+    /// on this HideAndDontSave host never visibly ran in the WebGL
+    /// player. A second Trigger while active only extends the
     /// deadline; a Trigger outside the pulse inside m_minInterval is
     /// ignored so a crowd cannot strobe. Restore runs in apply-reverse
-    /// at coroutine end and again from OnDisable/OnDestroy, so a frame
-    /// can never be left in the shock state.
+    /// when the deadline passes and again from OnDisable/OnDestroy, so
+    /// a frame can never be left in the shock state.
     /// </summary>
     public sealed class ImpactFrame : MonoBehaviour
     {
@@ -135,22 +135,21 @@ namespace WhackySlappy.Core
             if (!Apply())
                 return;
             m_lastTrigger = Time.unscaledTime;
-            StartCoroutine(Pulse());
+            // No coroutine: the hold is driven by the Update() deadline
+            // check below, the same pattern ImpactBurst proves runs on a
+            // HideAndDontSave host (its coroutine never visibly ran in
+            // the WebGL player).
         }
 
-        private IEnumerator Pulse()
+        private void Update()
         {
-            // Hit-stop sets Time.timeScale to ~0.02 on the same slap,
-            // so scaled timing would run ~50x too long. Recompute the
-            // remaining wait from Time.unscaledTime each loop (the
-            // HitFeedback pattern): self-corrects a short wake and
-            // picks up a mid-pulse deadline extension.
-            while (Time.unscaledTime < m_deadline)
-            {
-                yield return new WaitForSecondsRealtime(
-                    Mathf.Max(0f, m_deadline - Time.unscaledTime));
-            }
-            Restore();
+            // Hit-stop sets Time.timeScale to ~0.02 on the same slap, so
+            // the deadline is held on UNSCALED time, never deltaTime.
+            // Apply sets m_deadline once per pulse and a Trigger during
+            // a pulse only extends it; checking against Time.unscaledTime
+            // every frame self-corrects and picks up extensions.
+            if (m_applied && Time.unscaledTime >= m_deadline)
+                Restore();
         }
 
         /// <summary>True when the shock state was actually entered.</summary>
@@ -162,8 +161,10 @@ namespace WhackySlappy.Core
             // The camera actually rendering is the enabled one with the
             // greatest depth (last in the render order, so the one
             // whose clear colour fills the screen). Camera.allCameras
-            // already lists only enabled cameras, which covers the
-            // enabled-camera fallback.
+            // lists only ENABLED cameras and per the Unity docs returns
+            // an empty array when every camera is disabled (PhotoMode
+            // disables the player camera on its fixed shots), so it is
+            // not by itself a sufficient pick; see the fallback below.
             Camera cam = null;
             Camera[] cams = Camera.allCameras;
             for (int i = 0; i < cams.Length; i++)
@@ -172,6 +173,21 @@ namespace WhackySlappy.Core
                     continue;
                 if (cam == null || cams[i].depth >= cam.depth)
                     cam = cams[i];
+            }
+            Debug.Log("[impact] cams=" + cams.Length + " pick=" + (cam != null ? cam.name : "none"));
+            if (cam == null)
+            {
+                // Do not silently no-op: fall back to the tagged Main
+                // Camera, then to the camera under the player's own
+                // camera pivot (inactive included).
+                cam = Camera.main;
+                if (cam == null)
+                {
+                    WhackySlappy.Player.FirstPersonController fps =
+                        Object.FindAnyObjectByType<WhackySlappy.Player.FirstPersonController>();
+                    if (fps != null && fps.CameraPivot != null)
+                        cam = fps.CameraPivot.GetComponentInChildren<Camera>(true);
+                }
             }
             if (cam == null)
                 return false;
