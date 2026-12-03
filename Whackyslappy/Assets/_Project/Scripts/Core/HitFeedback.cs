@@ -12,7 +12,6 @@ namespace WhackySlappy.Core
     /// the strongest slaps hold much longer: strength >= m_staggerMinStrength
     /// staggers at m_staggerTimeScale for m_staggerDuration; strength >=
     /// m_launchMinStrength launches at m_launchTimeScale for m_launchDuration.
-    /// The launch band also fires the cosmetic ImpactFrame shock frame.
     /// Weak hits get the kick without freezing time. All requests go through
     /// TimeScaleController (the single timeScale owner).
     /// Lives on the camera pivot. In LateUpdate it reads the controller's
@@ -109,10 +108,6 @@ namespace WhackySlappy.Core
                     m_hitStopCoroutine = StartCoroutine(HitStopCoroutine(plan));
                 }
             }
-
-            // The strongest slaps get the shock frame; it is cosmetic and ImpactFrame restores itself.
-            if (m_hitStopEnabled && Mathf.Clamp01(strength) >= m_launchMinStrength)
-                ImpactFrame.Trigger();
         }
 
         /// <summary>
