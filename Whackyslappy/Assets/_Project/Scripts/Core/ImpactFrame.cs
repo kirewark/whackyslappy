@@ -16,9 +16,12 @@ namespace WhackySlappy.Core
     /// showing anything, so the first big slap never pays host cost
     /// mid-swing.
     ///
-    /// Apply (guarded against re-entry): the deepest enabled camera in
-    /// Camera.allCameras gets clearFlags = SolidColor with a black
-    /// background (previous values saved first); RenderSettings.fog is
+    /// Apply (guarded against re-entry): the deepest camera found in
+    /// Camera.allCameras — or, if that scan comes back empty, the
+    /// deepest camera of a second inactive-inclusive search that skips
+    /// render-to-texture cameras — gets clearFlags = SolidColor with a
+    /// black background (previous values, camera enabled flag included,
+    /// saved first); RenderSettings.fog is
     /// forced off so the fog colour cannot fill the "black" sky; one
     /// FindObjectsByType<Renderer> pass hides every enabled Environment
     /// renderer and paints NPC/Player/PlayerHand renderers flat white
@@ -56,6 +59,7 @@ namespace WhackySlappy.Core
         private readonly List<Renderer> m_hidden = new List<Renderer>();
 
         private Camera m_cam;
+        private bool m_savedCamEnabled;
         private CameraClearFlags m_savedClearFlags;
         private Color m_savedBackground;
         private bool m_savedFog;
@@ -158,13 +162,14 @@ namespace WhackySlappy.Core
             if (m_applied)
                 return false;
 
-            // The camera actually rendering is the enabled one with the
-            // greatest depth (last in the render order, so the one
-            // whose clear colour fills the screen). Camera.allCameras
-            // lists only ENABLED cameras and per the Unity docs returns
-            // an empty array when every camera is disabled (PhotoMode
-            // disables the player camera on its fixed shots), so it is
-            // not by itself a sufficient pick; see the fallback below.
+            // The camera actually rendering is the one with the greatest
+            // depth (last in the render order, so the one whose clear
+            // colour fills the screen). Camera.allCameras lists only
+            // ENABLED cameras and can come back empty when every camera
+            // is disabled (PhotoMode disables the player camera on its
+            // fixed shots), so if that scan finds nothing, search a
+            // second, tag-independent source that includes disabled
+            // cameras and keep the one with the greatest depth.
             Camera cam = null;
             Camera[] cams = Camera.allCameras;
             for (int i = 0; i < cams.Length; i++)
@@ -174,25 +179,29 @@ namespace WhackySlappy.Core
                 if (cam == null || cams[i].depth >= cam.depth)
                     cam = cams[i];
             }
-            Debug.Log("[impact] cams=" + cams.Length + " pick=" + (cam != null ? cam.name : "none"));
             if (cam == null)
             {
-                // Do not silently no-op: fall back to the tagged Main
-                // Camera, then to the camera under the player's own
-                // camera pivot (inactive included).
-                cam = Camera.main;
-                if (cam == null)
+                Camera[] any = Object.FindObjectsByType<Camera>(
+                    FindObjectsInactive.Include, FindObjectsSortMode.None);
+                for (int i = 0; i < any.Length; i++)
                 {
-                    WhackySlappy.Player.FirstPersonController fps =
-                        Object.FindAnyObjectByType<WhackySlappy.Player.FirstPersonController>();
-                    if (fps != null && fps.CameraPivot != null)
-                        cam = fps.CameraPivot.GetComponentInChildren<Camera>(true);
+                    if (any[i] == null || any[i].targetTexture != null)
+                        continue;      // skip render-to-texture cameras
+                    if (cam == null || any[i].depth >= cam.depth)
+                        cam = any[i];
                 }
             }
+            Debug.Log("[shot] impact cams=" + cams.Length +
+                      " pick=" + (cam != null ? cam.name : "none") +
+                      " active=" + m_applied);
             if (cam == null)
                 return false;
 
             m_cam = cam;
+            // A camera found disabled stays disabled — the frame never
+            // turns one on — but its state is recorded and restored
+            // like the renderers' so the pulse ends as it started.
+            m_savedCamEnabled = cam.enabled;
             m_savedClearFlags = cam.clearFlags;
             m_savedBackground = cam.backgroundColor;
             cam.clearFlags = CameraClearFlags.SolidColor;
@@ -273,6 +282,11 @@ namespace WhackySlappy.Core
             {
                 m_cam.clearFlags = m_savedClearFlags;
                 m_cam.backgroundColor = m_savedBackground;
+                // The frame must not leave the camera off: put back the
+                // enabled state Apply recorded, the same way the hidden
+                // renderers above are re-enabled.
+                if (m_cam.enabled != m_savedCamEnabled)
+                    m_cam.enabled = m_savedCamEnabled;
                 m_cam = null;
             }
 

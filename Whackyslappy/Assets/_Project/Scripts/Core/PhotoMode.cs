@@ -269,7 +269,9 @@ namespace WhackySlappy.Core
                         HitFeedback.Trigger(1f);
 
                     yield return new WaitForSecondsRealtime(kSampleInterval);
-                    Debug.Log("[shot] state " + BuildStateJson());
+                    Debug.Log("[shot] state " +
+                        BuildStateJson().TrimEnd('}') + ",\"impact\":" +
+                        (ImpactFrame.Active ? "1" : "0") + "}");
                 }
 
                 Debug.Log("[shot] done");
