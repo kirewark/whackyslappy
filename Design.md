@@ -29,9 +29,11 @@ The prototype has three systems:
 - **Scoring / combo HUD** (`ScoreKeeper` + `ScoreHud`): hit points times a
   combo multiplier capped at x5, flat +100 KO bonus, on-screen `COMBO xN` line.
 - **Pause overlay** (`PauseOverlay`): two cards, WebGL player only (inert in
-  Editor/test players). The **launch card** shows until the first click: star
-  burst behind the WHACKYSLAPPY logo, tagline, one-line pitch, and a HOW TO
-  PLAY block with the real press/drag-flick/release slap. After that, Esc
+  Editor/test players). The **launch card** shows until the first click: a
+  gold banner lockup (tilted ~2.5 degrees) behind the WHACKYSLAPPY logo,
+  tagline, one-line pitch, and a HOW TO PLAY block with the real
+  press/drag-flick/release slap. All of it sits on one dark panel (10-80% of
+  the screen height) so it reads over the arena. After that, Esc
   pauses and click resumes with the compact card. The player boots with the
   cursor unlocked on purpose (`FirstPersonController` skips its `Start` lock
   under WebGL); the first click re-locks through `HandleCursorLock`.
