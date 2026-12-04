@@ -99,9 +99,9 @@ namespace WhackySlappy.Core
                 m_bodyStyle = MakeCenteredStyle(fBody, 8);
                 m_bodyStyle.wordWrap = true;
                 m_headingStyle = MakeCenteredStyle(fHead, 6);
-                // Plain white face: the gold face plus black outline read as
-                // mud at this size on the dark plaque.
-                m_headingStyle.normal.textColor = Color.white;
+                // Plain gold face, no outline: the 8-copy DrawOutlined trick
+                // smears at this size (12-24 px) into grey ghosts on the plaque.
+                m_headingStyle.normal.textColor = kTaglineFace;
                 m_controlsStyle = MakeCenteredStyle(fCtrl, 6);
                 m_ctaStyle = MakeCenteredStyle(fCta, 8);
                 m_pauseTitleStyle = MakeCenteredStyle(Mathf.Max(24, (int)(fTitle * 0.72f)), 18);
@@ -152,13 +152,15 @@ namespace WhackySlappy.Core
             // Wide enough that no glyph spills off the band onto the sky,
             // capped at 94% of the screen width.
             float bandW = Mathf.Min(w * 0.94f, titleSize.x + fTitle * 1.25f);
-            float bandH = fTitle * 1.55f;
+            float bandH = fTitle * 1.70f;
             // Rotating the band about its centre drops its corners past the
             // flat bottom edge by bandW*0.5*sin(2.5 deg) ~= bandW*0.0218.
             float bandBottom = titleCentreY + bandH * 0.5f + bandW * 0.5f * 0.0218f + 6f;
 
             float tagY = Mathf.Max(titleY + titleH + line * 0.75f, bandBottom);
-            float tagH = fTag + line;
+            // +10f (not +line): descenders on p/y need more room than the
+            // +4f slack at tagline sizes, or they clip against the rect.
+            float tagH = fTag + 10f;
             float bodyY = tagY + tagH + fBody * 0.5f;
             float bodyH = m_bodyStyle.CalcHeight(new GUIContent(kBody), cw) + line;
             float headY = bodyY + bodyH + fHead * 0.9f;
@@ -188,17 +190,18 @@ namespace WhackySlappy.Core
 
             DrawOutlined(new Rect(0f, tagY, w, tagH), kTagline, m_taglineStyle, kTaglineFace, kOutline, 2);
             GUI.Label(new Rect(x, bodyY, cw, bodyH), kBody, m_bodyStyle);
-            // Plain white label: the gold face with the black outline read as
-            // mud at this size on the dark plaque.
+            // Plain gold label, no outline: at 12-24 px the 8-copy outline
+            // smears into a grey ghost on the dark plaque.
             GUI.Label(new Rect(x, headY, cw, headH), kHowToHeading, m_headingStyle);
             GUI.Label(new Rect(x, ctrlY, cw, ctrlH), kControlsLaunch, m_controlsStyle);
 
-            // Pulse the face colour through DrawOutlined: GUI.color does not
-            // tint GUI.Label text, so the alpha must ride on the style colour.
-            // Floored at 0.90 so a screenshot never catches it nearly transparent.
-            float pulse = 0.90f + 0.10f * Mathf.Sin(Time.unscaledTime * 6f);
-            DrawOutlined(new Rect(0f, ctaY, w, ctaH), kCta, m_ctaStyle,
-                new Color(1f, 1f, 1f, pulse), kOutline, 2);
+            // Plain white label, no outline (same smearing as the heading).
+            // GUI.color does not tint GUI.Label text, so the pulse rides on
+            // the style colour; floored at 0.90 so a screenshot never catches
+            // it nearly transparent.
+            m_ctaStyle.normal.textColor =
+                new Color(1f, 1f, 1f, 0.90f + 0.10f * Mathf.Sin(Time.unscaledTime * 6f));
+            GUI.Label(new Rect(0f, ctaY, w, ctaH), kCta, m_ctaStyle);
         }
 
         private void DrawPauseCard(float w, float h)
