@@ -99,6 +99,9 @@ namespace WhackySlappy.Core
                 m_bodyStyle = MakeCenteredStyle(fBody, 8);
                 m_bodyStyle.wordWrap = true;
                 m_headingStyle = MakeCenteredStyle(fHead, 6);
+                // Plain white face: the gold face plus black outline read as
+                // mud at this size on the dark plaque.
+                m_headingStyle.normal.textColor = Color.white;
                 m_controlsStyle = MakeCenteredStyle(fCtrl, 6);
                 m_ctaStyle = MakeCenteredStyle(fCta, 8);
                 m_pauseTitleStyle = MakeCenteredStyle(Mathf.Max(24, (int)(fTitle * 0.72f)), 18);
@@ -122,7 +125,17 @@ namespace WhackySlappy.Core
             GUI.DrawTexture(new Rect(0f, 0f, w, h), Texture2D.whiteTexture);
             GUI.color = Color.white;
 
-            // Measure the block first, then draw one plaque behind the whole card.
+            // Fixed plaque: a set fraction of the screen, NOT derived from the
+            // content chain (three derivations of the bottom edge came out
+            // wrong; the fixed panel is the settled design). Drawn before any
+            // content, so dim first, plaque second, content third.
+            float plaqueTop = h * 0.12f;
+            float plaqueH = h * 0.62f;
+            GUI.color = new Color(0f, 0f, 0f, kPlaqueAlpha);
+            GUI.DrawTexture(new Rect(x, plaqueTop, cw, plaqueH), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+
+            // Measure the content stack, then draw it over the plaque.
             float fTitle = m_titleStyle.fontSize;
             float fTag = m_taglineStyle.fontSize;
             float fBody = m_bodyStyle.fontSize;
@@ -136,8 +149,10 @@ namespace WhackySlappy.Core
             // start below the banner's lowest point, so bandBottom feeds tagY.
             Vector2 titleSize = m_titleStyle.CalcSize(new GUIContent(kTitle));
             float titleCentreY = titleY + titleH * 0.5f;
-            float bandW = titleSize.x + fTitle * 0.7f;
-            float bandH = fTitle * 1.45f;
+            // Wide enough that no glyph spills off the band onto the sky,
+            // capped at 94% of the screen width.
+            float bandW = Mathf.Min(w * 0.94f, titleSize.x + fTitle * 1.25f);
+            float bandH = fTitle * 1.55f;
             // Rotating the band about its centre drops its corners past the
             // flat bottom edge by bandW*0.5*sin(2.5 deg) ~= bandW*0.0218.
             float bandBottom = titleCentreY + bandH * 0.5f + bandW * 0.5f * 0.0218f + 6f;
@@ -152,13 +167,6 @@ namespace WhackySlappy.Core
             float ctrlH = m_controlsStyle.CalcHeight(new GUIContent(kControlsLaunch), cw) + line;
             float ctaY = ctrlY + ctrlH + fCta * 1.2f;
             float ctaH = fCta + line;
-            float ctaBottom = ctaY + ctaH;
-            float plaqueTop = Mathf.Max(12f, titleY - 26f);
-            float plaqueBottom = Mathf.Min(h - 8f, ctaBottom + 18f);
-            float plaqueH = Mathf.Max(0f, plaqueBottom - plaqueTop);
-            GUI.color = new Color(0f, 0f, 0f, kPlaqueAlpha);
-            GUI.DrawTexture(new Rect(x, plaqueTop, cw, plaqueH), Texture2D.whiteTexture);
-            GUI.color = Color.white;
 
             // Banner lockup: ONE rotated GUI space holds the gold band and
             // the outlined title, so they rotate together. Dark ink on gold
@@ -180,16 +188,17 @@ namespace WhackySlappy.Core
 
             DrawOutlined(new Rect(0f, tagY, w, tagH), kTagline, m_taglineStyle, kTaglineFace, kOutline, 2);
             GUI.Label(new Rect(x, bodyY, cw, bodyH), kBody, m_bodyStyle);
-            DrawOutlined(new Rect(x, headY, cw, headH), kHowToHeading, m_headingStyle,
-                kTaglineFace, kOutline, 1);
+            // Plain white label: the gold face with the black outline read as
+            // mud at this size on the dark plaque.
+            GUI.Label(new Rect(x, headY, cw, headH), kHowToHeading, m_headingStyle);
             GUI.Label(new Rect(x, ctrlY, cw, ctrlH), kControlsLaunch, m_controlsStyle);
 
             // Pulse the face colour through DrawOutlined: GUI.color does not
             // tint GUI.Label text, so the alpha must ride on the style colour.
-            // Floored at 0.85 so a screenshot never catches it nearly transparent.
-            float pulse = 0.85f + 0.15f * Mathf.Sin(Time.unscaledTime * 6f);
+            // Floored at 0.90 so a screenshot never catches it nearly transparent.
+            float pulse = 0.90f + 0.10f * Mathf.Sin(Time.unscaledTime * 6f);
             DrawOutlined(new Rect(0f, ctaY, w, ctaH), kCta, m_ctaStyle,
-                new Color(1f, 1f, 1f, pulse), kOutline, 3);
+                new Color(1f, 1f, 1f, pulse), kOutline, 2);
         }
 
         private void DrawPauseCard(float w, float h)
