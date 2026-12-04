@@ -17,14 +17,13 @@ namespace WhackySlappy.Core
         // WebGL blends UI alpha in linear space, so 0.6 renders dimmer
         // than it reads; the plaques keep a heavier alpha on purpose.
         private const float kPlaqueAlpha = 0.72f;
-        private const float kLaunchPlaqueTop = 0.10f;   // fractions of screen height
         private const float kPausePlaqueTop = 0.18f;
         private const float kLaunchBlockTop = 0.16f;    // where the card content starts
         private static readonly Color kOutline = new Color(0f, 0f, 0f, 0.85f);
         private static readonly Color kTitleOutline = new Color(0f, 0f, 0f, 0.9f);
         private static readonly Color kShadow = new Color(0f, 0f, 0f, 0.45f);
         private static readonly Color kTaglineFace = new Color(1f, 0.85f, 0.4f);
-        private static readonly Color kStarTint = new Color(1f, 0.78f, 0.18f, 0.95f);
+        private static readonly Color kStarTint = new Color(1f, 0.72f, 0.15f, 0.95f);
 
         // Keys verified against PlayerInputReader bindings and README controls.
         // The slap line states the verified mechanic: PRESS left mouse to start
@@ -104,9 +103,9 @@ namespace WhackySlappy.Core
             {
                 m_cachedHeight = h;
                 int fTitle = Mathf.Clamp(Mathf.RoundToInt(h * 0.085f), 24, 88);
-                int fTag = Mathf.Clamp(Mathf.RoundToInt(h * 0.026f), 12, 24);
+                int fTag = Mathf.Clamp(Mathf.RoundToInt(h * 0.030f), 13, 26);
                 int fBody = Mathf.Clamp(Mathf.RoundToInt(h * 0.023f), 11, 20);
-                int fHead = Mathf.Clamp(Mathf.RoundToInt(h * 0.022f), 11, 19);
+                int fHead = Mathf.Clamp(Mathf.RoundToInt(h * 0.026f), 12, 24);
                 int fCtrl = Mathf.Clamp(Mathf.RoundToInt(h * 0.022f), 11, 19);
                 int fCta = Mathf.Clamp(Mathf.RoundToInt(h * 0.030f), 14, 28);
                 m_titleStyle = MakeCenteredStyle(fTitle, 18);
@@ -156,20 +155,22 @@ namespace WhackySlappy.Core
             float ctrlH = m_controlsStyle.CalcHeight(new GUIContent(kControlsLaunch), cw) + line;
             float ctaY = ctrlY + ctrlH + fCta * 1.2f;
             float ctaH = fCta + line;
-            float blockBottom = ctaY + ctaH;
-
-            float plaqueTop = h * kLaunchPlaqueTop;
-            float plaqueBottom = Mathf.Min(h * 0.92f, blockBottom + 20f);
+            float ctaBottom = ctaY + ctaH;
+            float plaqueTop = Mathf.Max(12f, titleY - 26f);
+            float plaqueBottom = Mathf.Min(h - 8f, ctaBottom + 18f);
             float plaqueH = Mathf.Max(0f, plaqueBottom - plaqueTop);
             GUI.color = new Color(0f, 0f, 0f, kPlaqueAlpha);
             GUI.DrawTexture(new Rect(x, plaqueTop, cw, plaqueH), Texture2D.whiteTexture);
             GUI.color = Color.white;
 
-            // Procedural comic star burst behind the title, built once.
-            float side = Mathf.Min(cw * 0.95f, h * 0.42f);
+            // Wide comic star burst sized to the TITLE (not the plaque),
+            // centred on the title line so it stays clear of the tagline.
+            Vector2 titleSize = m_titleStyle.CalcSize(new GUIContent(kTitle));
+            float starW = Mathf.Min(cw, titleSize.x * 1.14f);
+            float starH = fTitle * 1.55f;
             float titleCentreY = titleY + titleH * 0.5f;
             GUI.color = kStarTint;
-            GUI.DrawTexture(new Rect(w * 0.5f - side * 0.5f, titleCentreY - side * 0.5f, side, side),
+            GUI.DrawTexture(new Rect(w * 0.5f - starW * 0.5f, titleCentreY - starH * 0.5f, starW, starH),
                 GetStarTexture());
             GUI.color = Color.white;
 
@@ -188,12 +189,14 @@ namespace WhackySlappy.Core
 
             DrawOutlined(new Rect(0f, tagY, w, tagH), kTagline, m_taglineStyle, kTaglineFace, kOutline, 2);
             GUI.Label(new Rect(x, bodyY, cw, bodyH), kBody, m_bodyStyle);
-            GUI.Label(new Rect(x, headY, cw, headH), kHowToHeading, m_headingStyle);
+            DrawOutlined(new Rect(x, headY, cw, headH), kHowToHeading, m_headingStyle,
+                kTaglineFace, kOutline, 1);
             GUI.Label(new Rect(x, ctrlY, cw, ctrlH), kControlsLaunch, m_controlsStyle);
 
             // Pulse the face colour through DrawOutlined: GUI.color does not
             // tint GUI.Label text, so the alpha must ride on the style colour.
-            float pulse = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 6f);
+            // Floored at 0.85 so a screenshot never catches it nearly transparent.
+            float pulse = 0.85f + 0.15f * Mathf.Sin(Time.unscaledTime * 6f);
             DrawOutlined(new Rect(0f, ctaY, w, ctaH), kCta, m_ctaStyle,
                 new Color(1f, 1f, 1f, pulse), kOutline, 3);
         }

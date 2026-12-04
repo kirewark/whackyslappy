@@ -28,8 +28,13 @@ The prototype has three systems:
 
 - **Scoring / combo HUD** (`ScoreKeeper` + `ScoreHud`): hit points times a
   combo multiplier capped at x5, flat +100 KO bonus, on-screen `COMBO xN` line.
-- **Pause overlay** (`PauseOverlay`): Esc pauses, click resumes. WebGL player
-  only (inert in Editor/test players).
+- **Pause overlay** (`PauseOverlay`): two cards, WebGL player only (inert in
+  Editor/test players). The **launch card** shows until the first click: star
+  burst behind the WHACKYSLAPPY logo, tagline, one-line pitch, and a HOW TO
+  PLAY block with the real press/drag-flick/release slap. After that, Esc
+  pauses and click resumes with the compact card. The player boots with the
+  cursor unlocked on purpose (`FirstPersonController` skips its `Start` lock
+  under WebGL); the first click re-locks through `HandleCursorLock`.
 - **NPC combat**: aggro inside 8 m (drops only past 13 m, hysteresis) → chase
   → telegraphed **no-damage** strike (camera bump + whoosh sound). NPC health
   100; slap damage scales with hit strength; death leaves a passive-ragdoll
