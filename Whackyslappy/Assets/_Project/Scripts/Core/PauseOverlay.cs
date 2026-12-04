@@ -20,10 +20,7 @@ namespace WhackySlappy.Core
         private const float kPausePlaqueTop = 0.18f;
         private const float kLaunchBlockTop = 0.16f;    // where the card content starts
         private static readonly Color kOutline = new Color(0f, 0f, 0f, 0.85f);
-        private static readonly Color kTitleOutline = new Color(0f, 0f, 0f, 0.9f);
-        private static readonly Color kShadow = new Color(0f, 0f, 0f, 0.45f);
         private static readonly Color kTaglineFace = new Color(1f, 0.85f, 0.4f);
-        private static readonly Color kStarTint = new Color(1f, 0.72f, 0.15f, 0.95f);
 
         // Keys verified against PlayerInputReader bindings and README controls.
         // The slap line states the verified mechanic: PRESS left mouse to start
@@ -45,21 +42,10 @@ namespace WhackySlappy.Core
             "Hold Left Mouse, flick, release to slap    Right Mouse leg sweep\n" +
             "Esc pause    Click to resume";
 
-        // Fixed per-spike outer-radius multipliers for the star burst, in
-        // spike order. Length must equal kStarSpikes.
-        private static readonly float[] kStarVariation =
-        {
-            1.0f, 0.86f, 0.95f, 0.78f, 1.0f, 0.9f, 0.82f, 0.97f, 0.88f, 1.0f, 0.92f
-        };
-        private const int kStarSpikes = 11;
-        private const float kStarOuter = 96f;
-        private const float kStarInner = 53f;
-
         private GUIStyle m_titleStyle, m_taglineStyle, m_bodyStyle,
             m_headingStyle, m_controlsStyle, m_ctaStyle, m_pauseTitleStyle;
         private bool m_shown, m_played;
         private float m_cachedHeight = -1f;
-        private static Texture2D s_starTexture;
 
         private void Update()
         {
@@ -145,7 +131,18 @@ namespace WhackySlappy.Core
             float fCta = m_ctaStyle.fontSize;
             float titleY = y;
             float titleH = fTitle + line;
-            float tagY = titleY + titleH + fTag * 0.25f;
+
+            // Measure the banner BEFORE the text stack: the tagline must
+            // start below the banner's lowest point, so bandBottom feeds tagY.
+            Vector2 titleSize = m_titleStyle.CalcSize(new GUIContent(kTitle));
+            float titleCentreY = titleY + titleH * 0.5f;
+            float bandW = titleSize.x + fTitle * 0.7f;
+            float bandH = fTitle * 1.45f;
+            // Rotating the band about its centre drops its corners past the
+            // flat bottom edge by bandW*0.5*sin(2.5 deg) ~= bandW*0.0218.
+            float bandBottom = titleCentreY + bandH * 0.5f + bandW * 0.5f * 0.0218f + 6f;
+
+            float tagY = Mathf.Max(titleY + titleH + line * 0.75f, bandBottom);
             float tagH = fTag + line;
             float bodyY = tagY + tagH + fBody * 0.5f;
             float bodyH = m_bodyStyle.CalcHeight(new GUIContent(kBody), cw) + line;
@@ -163,28 +160,22 @@ namespace WhackySlappy.Core
             GUI.DrawTexture(new Rect(x, plaqueTop, cw, plaqueH), Texture2D.whiteTexture);
             GUI.color = Color.white;
 
-            // Wide comic star burst sized to the TITLE (not the plaque),
-            // centred on the title line so it stays clear of the tagline.
-            Vector2 titleSize = m_titleStyle.CalcSize(new GUIContent(kTitle));
-            float starW = Mathf.Min(cw, titleSize.x * 1.14f);
-            float starH = fTitle * 1.55f;
-            float titleCentreY = titleY + titleH * 0.5f;
-            GUI.color = kStarTint;
-            GUI.DrawTexture(new Rect(w * 0.5f - starW * 0.5f, titleCentreY - starH * 0.5f, starW, starH),
-                GetStarTexture());
-            GUI.color = Color.white;
-
-            // Title: soft drop shadow, 8-direction outline, white face; the
-            // whole stack rotated -2.5 degrees about the title centre.
+            // Banner lockup: ONE rotated GUI space holds the gold band and
+            // the outlined title, so they rotate together. Dark ink on gold
+            // reads across the whole wide word; no drop shadow, no burst.
+            // The plaque is drawn above, so the band can never cover it.
             Matrix4x4 savedMatrix = GUI.matrix;
             GUIUtility.RotateAroundPivot(-2.5f, new Vector2(w * 0.5f, titleCentreY));
-            int tOff = Mathf.Max(2, Mathf.RoundToInt(fTitle * 0.05f));
-            // Soft drop shadow: swap the style colour, draw, restore.
-            Color savedTitleColor = m_titleStyle.normal.textColor;
-            m_titleStyle.normal.textColor = kShadow;
-            GUI.Label(new Rect(0f, titleY + fTitle * 0.09f, w, titleH), kTitle, m_titleStyle);
-            m_titleStyle.normal.textColor = savedTitleColor;
-            DrawOutlined(new Rect(0f, titleY, w, titleH), kTitle, m_titleStyle, Color.white, kTitleOutline, tOff);
+
+            GUI.color = new Color(1f, 0.78f, 0.15f, 0.97f);
+            GUI.DrawTexture(new Rect(w * 0.5f - bandW * 0.5f, titleCentreY - bandH * 0.5f, bandW, bandH),
+                Texture2D.whiteTexture);
+            GUI.color = Color.white;
+
+            int tOff = Mathf.Max(2, Mathf.RoundToInt(fTitle * 0.055f));
+            DrawOutlined(new Rect(w * 0.5f - bandW * 0.5f, titleCentreY - bandH * 0.5f, bandW, bandH),
+                kTitle, m_titleStyle, new Color(0.07f, 0.08f, 0.10f), new Color(1f, 1f, 1f, 0.95f), tOff);
+
             GUI.matrix = savedMatrix;
 
             DrawOutlined(new Rect(0f, tagY, w, tagH), kTagline, m_taglineStyle, kTaglineFace, kOutline, 2);
@@ -245,61 +236,6 @@ namespace WhackySlappy.Core
             style.normal.textColor = Color.white;
             style.padding = new RectOffset(padding, padding, padding, padding);
             return style;
-        }
-
-        /// <summary>Comic star-burst sprite, built once on first use: white
-        /// RGB with an alpha mask so GUI.color tints it. Polar test per pixel:
-        /// the star edge at an angle is the linear interpolation between the
-        /// spike-tip and valley radii, with the tip radius scaled per spike by
-        /// kStarVariation. Static because the pause/launch cards are long-lived
-        /// and the texture must survive domain reload without a re-upload.</summary>
-        private static Texture2D GetStarTexture()
-        {
-            if (s_starTexture != null)
-                return s_starTexture;
-
-            const int size = 192;
-            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
-            var pixels = new Color[size * size];
-            float cx = size * 0.5f;
-            float cy = size * 0.5f;
-            float slice = Mathf.PI * 2f / kStarSpikes;
-            for (int py = 0; py < size; py++)
-            {
-                for (int px = 0; px < size; px++)
-                {
-                    float dx = px - cx;
-                    float dy = py - cy;
-                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
-                    float inside = 0f;
-                    if (dist <= kStarOuter)
-                    {
-                        // Normalise angle to [0, 2PI); atan2 is (-PI, PI].
-                        float ang = Mathf.Atan2(dy, dx);
-                        if (ang < 0f)
-                            ang += Mathf.PI * 2f;
-                        int spike = Mathf.FloorToInt(ang / slice);
-                        if (spike >= kStarSpikes) // guard atan2 rounding at 2PI
-                            spike = kStarSpikes - 1;
-                        // Distance from the tip line of this spike; the star
-                        // edge runs from the tip (rOuter*variation) to the
-                        // midpoint (rInner) between two tips.
-                        float rel = ang - (spike + 0.5f) * slice;
-                        float t = Mathf.Abs(rel) / (slice * 0.5f); // 0 at tip, 1 at valley
-                        float rTip = kStarOuter * kStarVariation[spike];
-                        float rEdge = Mathf.Lerp(rTip, kStarInner, t);
-                        inside = dist <= rEdge ? 1f : 0f;
-                    }
-                    // White RGB with an alpha mask: GUI.color tints the whole sprite.
-                    pixels[py * size + px] = new Color(1f, 1f, 1f, inside);
-                }
-            }
-            tex.SetPixels(pixels);
-            tex.filterMode = FilterMode.Bilinear;
-            tex.wrapMode = TextureWrapMode.Clamp;
-            tex.Apply(false);
-            s_starTexture = tex;
-            return s_starTexture;
         }
 
         /// <summary>
