@@ -16,7 +16,7 @@ namespace WhackySlappy.Core
         // plaque, so the arena stays visible around the title block.
         // WebGL blends UI alpha in linear space, so 0.6 renders dimmer
         // than it reads; the plaques keep a heavier alpha on purpose.
-        private const float kPlaqueAlpha = 0.72f;
+        private const float kPlaqueAlpha = 0.88f;
         private const float kPausePlaqueTop = 0.18f;
         private const float kLaunchBlockTop = 0.16f;    // where the card content starts
         private static readonly Color kOutline = new Color(0f, 0f, 0f, 0.85f);
@@ -129,8 +129,8 @@ namespace WhackySlappy.Core
             // content chain (three derivations of the bottom edge came out
             // wrong; the fixed panel is the settled design). Drawn before any
             // content, so dim first, plaque second, content third.
-            float plaqueTop = h * 0.12f;
-            float plaqueH = h * 0.62f;
+            float plaqueTop = h * 0.10f;
+            float plaqueH = h * 0.70f;
             GUI.color = new Color(0f, 0f, 0f, kPlaqueAlpha);
             GUI.DrawTexture(new Rect(x, plaqueTop, cw, plaqueH), Texture2D.whiteTexture);
             GUI.color = Color.white;
@@ -164,11 +164,13 @@ namespace WhackySlappy.Core
             float bodyY = tagY + tagH + fBody * 0.5f;
             float bodyH = m_bodyStyle.CalcHeight(new GUIContent(kBody), cw) + line;
             float headY = bodyY + bodyH + fHead * 0.9f;
-            float headH = fHead + line;
+            // 1.9x font height: a rect of font+4 clips the glyphs, since
+            // MiddleCenter needs vertical slack to centre a full line.
+            float headH = Mathf.RoundToInt(fHead * 1.9f);
             float ctrlY = headY + headH + fCtrl * 0.4f;
             float ctrlH = m_controlsStyle.CalcHeight(new GUIContent(kControlsLaunch), cw) + line;
             float ctaY = ctrlY + ctrlH + fCta * 1.2f;
-            float ctaH = fCta + line;
+            float ctaH = Mathf.RoundToInt(fCta * 1.9f);
 
             // Banner lockup: ONE rotated GUI space holds the gold band and
             // the outlined title, so they rotate together. Dark ink on gold
