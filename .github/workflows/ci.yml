@@ -50,7 +50,7 @@ jobs:
       - uses: actions/checkout@v7
         with: { lfs: true, clean: false }  # keep Library/ between runs: the speed win
       - name: Remove old test results
-        run: rm -rf artifacts
+        run: rm -rf artifacts CodeCoverage   # CodeCoverage/ grows without bound: GameCI passes dontClear by default
       - uses: game-ci/unity-test-runner@v4.3.2   # plain v4 now runs an unpinned CLI whose license activation failed here
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -59,6 +59,8 @@ jobs:
         with:
           projectPath: ${{ env.PROJECT_PATH }}
           testMode: all
+          # No HTML/badge reports and no dontClear: they cost ~3.3 min a run and nothing reads them (Erik, 2026-12-04)
+          coverageOptions: 'assemblyFilters:+WhackySlappy'
           runAsHostUser: 'true'            # files in the workspace stay owned by the runner user
           githubToken: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/upload-artifact@v7
