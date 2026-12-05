@@ -87,6 +87,11 @@ namespace WhackySlappy.Core
 
         private void OnGUI()
         {
+            // The pause card covers the screen: never draw COMBO/KOs on top
+            // of it. CardVisible is set by PauseOverlay.Update every frame.
+            if (PauseOverlay.CardVisible)
+                return;
+
             if (m_scoreStyle == null)
             {
                 m_scoreStyle = MakeLabelStyle(m_scoreFontSize);
