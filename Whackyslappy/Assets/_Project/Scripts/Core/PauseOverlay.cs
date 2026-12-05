@@ -17,10 +17,14 @@ namespace WhackySlappy.Core
         // WebGL blends UI alpha in linear space, so 0.6 renders dimmer
         // than it reads; the plaques keep a heavier alpha on purpose.
         private const float kPlaqueAlpha = 0.88f;
-        private const float kPausePlaqueTop = 0.18f;
         private const float kLaunchBlockTop = 0.16f;    // where the card content starts
         private static readonly Color kOutline = new Color(0f, 0f, 0f, 0.85f);
         private static readonly Color kTaglineFace = new Color(1f, 0.85f, 0.4f);
+
+        // Set every frame from Update (CardVisible = m_shown): ScoreHud
+        // reads it and skips its draw pass while a card covers the
+        // screen, so COMBO/KOs never render on top of the plaque.
+        public static bool CardVisible;
 
         // Keys verified against PlayerInputReader bindings and README controls.
         // The slap line states the verified mechanic: PRESS left mouse to start
@@ -55,6 +59,7 @@ namespace WhackySlappy.Core
             bool show = ShouldShow();
             if (show && !m_shown) { m_shown = true; TimeScaleController.SetPaused(true); }
             else if (!show && m_shown) { m_shown = false; m_played = true; TimeScaleController.SetPaused(false); }
+            CardVisible = m_shown;
         }
 
         private static bool ShouldShow()
@@ -160,17 +165,22 @@ namespace WhackySlappy.Core
             float tagY = Mathf.Max(titleY + titleH + line * 0.75f, bandBottom);
             // +10f (not +line): descenders on p/y need more room than the
             // +4f slack at tagline sizes, or they clip against the rect.
-            float tagH = fTag + 10f;
+            // RoomyHeight snaps it up when the style's vertical padding
+            // would still eat the glyphs (padding 6 -> floor fTag + 16).
+            float tagH = RoomyHeight(fTag, m_taglineStyle, fTag + 10f);
             float bodyY = tagY + tagH + fBody * 0.5f;
-            float bodyH = m_bodyStyle.CalcHeight(new GUIContent(kBody), cw) + line;
+            float bodyH = RoomyHeight(fBody, m_bodyStyle,
+                m_bodyStyle.CalcHeight(new GUIContent(kBody), cw) + line);
             float headY = bodyY + bodyH + fHead * 0.9f;
             // 1.9x font height: a rect of font+4 clips the glyphs, since
             // MiddleCenter needs vertical slack to centre a full line.
-            float headH = Mathf.RoundToInt(fHead * 1.9f);
+            // RoomyHeight adds the style's vertical padding when the 1.9x
+            // box alone is shorter than font + padding + 4.
+            float headH = RoomyHeight(fHead, m_headingStyle, Mathf.RoundToInt(fHead * 1.9f));
             float ctrlY = headY + headH + fCtrl * 0.4f;
             float ctrlH = m_controlsStyle.CalcHeight(new GUIContent(kControlsLaunch), cw) + line;
             float ctaY = ctrlY + ctrlH + fCta * 1.2f;
-            float ctaH = Mathf.RoundToInt(fCta * 1.9f);
+            float ctaH = RoomyHeight(fCta, m_ctaStyle, Mathf.RoundToInt(fCta * 1.9f));
 
             // Banner lockup: ONE rotated GUI space holds the gold band and
             // the outlined title, so they rotate together. Dark ink on gold
@@ -210,36 +220,57 @@ namespace WhackySlappy.Core
         {
             float cw = Mathf.Min(760f, w - 40f);
             float x = (w - cw) * 0.5f;
-            float line = 4f;
+
+            // Fixed panel, same maths as the launch plaque: dim first,
+            // panel second, content third.
+            float plaqueTop = h * 0.16f;
+            float plaqueH = h * 0.68f;
+
+            // Measure the whole content stack first: title, resume hint,
+            // three control lines. Every rect is a 1.9x line box plus the
+            // style's vertical padding, so padding can never eat a glyph.
+            float fTitle = m_pauseTitleStyle.fontSize;
+            float fTag = m_taglineStyle.fontSize;
+            float fCtrl = m_controlsStyle.fontSize;
+            float titleH = Mathf.RoundToInt(fTitle * 1.9f) + m_pauseTitleStyle.padding.vertical;
+            float resumeH = Mathf.RoundToInt(fTag * 1.9f) + m_taglineStyle.padding.vertical;
+            // The controls string is three lines: three line boxes plus one
+            // padding pass (RectOffset pads the whole block, not each line).
+            float ctrlH = 3f * Mathf.RoundToInt(fCtrl * 1.9f) + m_controlsStyle.padding.vertical;
+            float gapTitle = fTitle * 0.35f;
+            float gapCtrl = fCtrl * 0.9f;
+            float stackH = titleH + gapTitle + resumeH + gapCtrl + ctrlH;
+
+            // Centre the measured stack in the fixed panel.
+            float y = plaqueTop + (plaqueH - stackH) * 0.5f;
 
             GUI.color = new Color(0f, 0f, 0f, m_dimAlpha);
             GUI.DrawTexture(new Rect(0f, 0f, w, h), Texture2D.whiteTexture);
             GUI.color = Color.white;
 
-            float fTitle = m_pauseTitleStyle.fontSize;
-            float fTag = m_taglineStyle.fontSize;
-            float fCtrl = m_controlsStyle.fontSize;
-            float titleY = h * 0.22f;
-            float titleH = fTitle + line;
-            float tagY = titleY + titleH + fTag * 0.25f;
-            float tagH = fTag + line;
-            float resumeY = tagY + tagH + fTag * 0.9f;
-            float resumeH = fTag + line;
-            float ctrlY = resumeY + resumeH + fCtrl * 0.8f;
-            float ctrlH = 3f * (fCtrl + line);
-
-            // Compact plaque: title, tagline, resume hint, three control lines.
-            float plaqueTop = h * kPausePlaqueTop;
-            float plaqueH = Mathf.Min(340f, h * 0.85f);
             GUI.color = new Color(0f, 0f, 0f, kPlaqueAlpha);
             GUI.DrawTexture(new Rect(x, plaqueTop, cw, plaqueH), Texture2D.whiteTexture);
             GUI.color = Color.white;
 
+            float titleY = y;
+            float resumeY = titleY + titleH + gapTitle;
+            float ctrlY = resumeY + resumeH + gapCtrl;
+
             GUI.Label(new Rect(0f, titleY, w, titleH), kTitle, m_pauseTitleStyle);
-            DrawOutlined(new Rect(0f, tagY, w, tagH), kTagline, m_taglineStyle, kTaglineFace, kOutline, 1);
             GUI.Label(new Rect(x, resumeY, cw, resumeH), kHintResume, m_taglineStyle);
             GUI.Label(new Rect(x, ctrlY, cw, ctrlH), kControlsPause, m_controlsStyle);
+        }
 
+        /// <summary>
+        /// Label-rect floor: a rect shorter than font + vertical padding + 4
+        /// lets the style's padding eat the glyphs (the pause-card bug). Such
+        /// rects snap up to the 1.9x line-box formula; taller rects keep
+        /// their measured height.
+        /// </summary>
+        private static float RoomyHeight(float fontSize, GUIStyle style, float height)
+        {
+            float floor = fontSize + style.padding.vertical + 4f;
+            return height < floor ? Mathf.RoundToInt(fontSize * 1.9f) + style.padding.vertical : height;
         }
 
         private static GUIStyle MakeCenteredStyle(int fontSize, int padding)
