@@ -66,8 +66,14 @@ namespace WhackySlappy.Player
 
         private void Start()
         {
+            // WebGL boots unlocked on purpose so the PauseOverlay launch card
+            // shows; the first click re-locks through HandleCursorLock. A lock
+            // request without a user gesture is denied in the WebGL player yet
+            // Unity still reports Locked, which would hide the card forever.
+#if !UNITY_WEBGL || UNITY_EDITOR
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;
+#endif
         }
 
         private void Update()

@@ -5,36 +5,47 @@ namespace WhackySlappy.Core
     /// <summary>Click-to-play / paused OnGUI screen, WebGL-player-only like PhotoMode:
     /// shown while the pointer is unlocked (the browser boots unlocked and Escape
     /// releases it) and photo mode is off, pausing through TimeScaleController
-    /// until a left click re-locks the cursor via FirstPersonController.HandleCursorLock.</summary>
+    /// until a left click re-locks the cursor via FirstPersonController.HandleCursorLock.
+    /// The first (launch) card doubles as the how-to-play poster; after the first
+    /// unlock the card becomes the compact pause card.</summary>
     public class PauseOverlay : MonoBehaviour
     {
-        [SerializeField] private int m_titleFontSize = 72;
-        [SerializeField] private int m_taglineFontSize = 22;
-        [SerializeField] private int m_hintFontSize = 24;
-        [SerializeField] private int m_controlsFontSize = 15;
         [SerializeField, Range(0f, 1f)] private float m_dimAlpha = 0.45f;
 
         // Poster look: a lower full-screen dim plus a centred dark
         // plaque, so the arena stays visible around the title block.
-        private const float kPlaqueWidthCap = 720f;
-        private const float kPlaqueHeight = 320f;
-        private const float kPlaqueTop = 0.22f;    // fraction of screen height
+        // WebGL blends UI alpha in linear space, so 0.6 renders dimmer
+        // than it reads; the plaques keep a heavier alpha on purpose.
+        private const float kPlaqueAlpha = 0.88f;
+        private const float kPausePlaqueTop = 0.18f;
+        private const float kLaunchBlockTop = 0.16f;    // where the card content starts
         private static readonly Color kOutline = new Color(0f, 0f, 0f, 0.85f);
         private static readonly Color kTaglineFace = new Color(1f, 0.85f, 0.4f);
-        private static readonly Color kPlaqueTint = new Color(0f, 0f, 0f, 0.6f);
 
         // Keys verified against PlayerInputReader bindings and README controls.
+        // The slap line states the verified mechanic: PRESS left mouse to start
+        // the aim hold, DRAG/flick, RELEASE to swing; a tap or a flick below the
+        // drag threshold cancels; look is slowed while held.
         private const string kTitle = "WHACKYSLAPPY";
         private const string kTagline = "a slap physics comedy";
-        private const string kHintFirst = "Click to play";
-        private const string kHintResume = "Paused - click to resume";
-        private const string kControls =
+        private const string kBody = "Find the goobers. Slap them silly. The physics does the rest.";
+        private const string kHowToHeading = "HOW TO PLAY";
+        private const string kControlsLaunch =
             "WASD move    Space jump    Left Shift sprint\n" +
-            "Hold Left Mouse slap (drag steers the swing)    Right Mouse leg sweep\n" +
+            "Hold LEFT MOUSE and flick the mouse to aim, then release to SLAP\n" +
+            "Flick left, right, up or down - the swing follows your flick\n" +
+            "Right mouse leg sweep    Esc pause";
+        private const string kCta = "CLICK TO PLAY";
+        private const string kHintResume = "Paused - click to resume";
+        private const string kControlsPause =
+            "WASD move    Space jump    Left Shift sprint\n" +
+            "Hold Left Mouse, flick, release to slap    Right Mouse leg sweep\n" +
             "Esc pause    Click to resume";
 
-        private GUIStyle m_titleStyle, m_taglineStyle, m_hintStyle, m_controlsStyle;
+        private GUIStyle m_titleStyle, m_taglineStyle, m_bodyStyle,
+            m_headingStyle, m_controlsStyle, m_ctaStyle, m_pauseTitleStyle;
         private bool m_shown, m_played;
+        private float m_cachedHeight = -1f;
 
         private void Update()
         {
@@ -69,47 +80,175 @@ namespace WhackySlappy.Core
         {
             if (!m_shown)
                 return;
-            if (m_titleStyle == null)
-            {
-                m_titleStyle = MakeCenteredStyle(m_titleFontSize);
-                m_taglineStyle = MakeCenteredStyle(m_taglineFontSize);
-                m_hintStyle = MakeCenteredStyle(m_hintFontSize);
-                m_controlsStyle = MakeCenteredStyle(m_controlsFontSize);
-            }
             float w = Screen.width;
             float h = Screen.height;
+
+            // Rebuild cached styles on (re)size only: browser resizes change
+            // Screen.height, and a GUIStyle must never be allocated per frame.
+            if (Mathf.Abs(h - m_cachedHeight) > 1f)
+            {
+                m_cachedHeight = h;
+                int fTitle = Mathf.Clamp(Mathf.RoundToInt(h * 0.085f), 24, 88);
+                int fTag = Mathf.Clamp(Mathf.RoundToInt(h * 0.030f), 13, 26);
+                int fBody = Mathf.Clamp(Mathf.RoundToInt(h * 0.023f), 11, 20);
+                int fHead = Mathf.Clamp(Mathf.RoundToInt(h * 0.026f), 12, 24);
+                int fCtrl = Mathf.Clamp(Mathf.RoundToInt(h * 0.022f), 11, 19);
+                int fCta = Mathf.Clamp(Mathf.RoundToInt(h * 0.030f), 14, 28);
+                m_titleStyle = MakeCenteredStyle(fTitle, 18);
+                m_taglineStyle = MakeCenteredStyle(fTag, 6);
+                m_bodyStyle = MakeCenteredStyle(fBody, 8);
+                m_bodyStyle.wordWrap = true;
+                m_headingStyle = MakeCenteredStyle(fHead, 6);
+                // Plain gold face, no outline: the 8-copy DrawOutlined trick
+                // smears at this size (12-24 px) into grey ghosts on the plaque.
+                m_headingStyle.normal.textColor = kTaglineFace;
+                m_controlsStyle = MakeCenteredStyle(fCtrl, 6);
+                m_ctaStyle = MakeCenteredStyle(fCta, 8);
+                m_pauseTitleStyle = MakeCenteredStyle(Mathf.Max(24, (int)(fTitle * 0.72f)), 18);
+            }
+
+            if (m_played)
+                DrawPauseCard(w, h);
+            else
+                DrawLaunchCard(w, h);
+        }
+
+        private void DrawLaunchCard(float w, float h)
+        {
+            float cw = Mathf.Min(760f, w - 40f);
+            float x = (w - cw) * 0.5f;
+            float y = h * kLaunchBlockTop;
+            float line = 4f; // slack so descenders never clip at these sizes
+
+            // Lower full-screen dim under the plaque.
             GUI.color = new Color(0f, 0f, 0f, m_dimAlpha);
             GUI.DrawTexture(new Rect(0f, 0f, w, h), Texture2D.whiteTexture);
             GUI.color = Color.white;
 
-            // Centred plaque behind title+tagline+hint: the first frame
-            // should read like a poster with the arena visible around it,
-            // not a black screen.
-            float plaqueW = Mathf.Min(kPlaqueWidthCap, w - 80f);
-            float plaqueX = (w - plaqueW) * 0.5f;
-            float plaqueY = h * kPlaqueTop;
-            GUI.color = kPlaqueTint;
-            GUI.DrawTexture(new Rect(plaqueX, plaqueY, plaqueW, kPlaqueHeight),
+            // Fixed plaque: a set fraction of the screen, NOT derived from the
+            // content chain (three derivations of the bottom edge came out
+            // wrong; the fixed panel is the settled design). Drawn before any
+            // content, so dim first, plaque second, content third.
+            float plaqueTop = h * 0.10f;
+            float plaqueH = h * 0.70f;
+            GUI.color = new Color(0f, 0f, 0f, kPlaqueAlpha);
+            GUI.DrawTexture(new Rect(x, plaqueTop, cw, plaqueH), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+
+            // Measure the content stack, then draw it over the plaque.
+            float fTitle = m_titleStyle.fontSize;
+            float fTag = m_taglineStyle.fontSize;
+            float fBody = m_bodyStyle.fontSize;
+            float fHead = m_headingStyle.fontSize;
+            float fCtrl = m_controlsStyle.fontSize;
+            float fCta = m_ctaStyle.fontSize;
+            float titleY = y;
+            float titleH = fTitle + line;
+
+            // Measure the banner BEFORE the text stack: the tagline must
+            // start below the banner's lowest point, so bandBottom feeds tagY.
+            Vector2 titleSize = m_titleStyle.CalcSize(new GUIContent(kTitle));
+            float titleCentreY = titleY + titleH * 0.5f;
+            // Wide enough that no glyph spills off the band onto the sky,
+            // capped at 94% of the screen width.
+            float bandW = Mathf.Min(w * 0.94f, titleSize.x + fTitle * 1.25f);
+            float bandH = fTitle * 1.70f;
+            // Rotating the band about its centre drops its corners past the
+            // flat bottom edge by bandW*0.5*sin(2.5 deg) ~= bandW*0.0218.
+            float bandBottom = titleCentreY + bandH * 0.5f + bandW * 0.5f * 0.0218f + 6f;
+
+            float tagY = Mathf.Max(titleY + titleH + line * 0.75f, bandBottom);
+            // +10f (not +line): descenders on p/y need more room than the
+            // +4f slack at tagline sizes, or they clip against the rect.
+            float tagH = fTag + 10f;
+            float bodyY = tagY + tagH + fBody * 0.5f;
+            float bodyH = m_bodyStyle.CalcHeight(new GUIContent(kBody), cw) + line;
+            float headY = bodyY + bodyH + fHead * 0.9f;
+            // 1.9x font height: a rect of font+4 clips the glyphs, since
+            // MiddleCenter needs vertical slack to centre a full line.
+            float headH = Mathf.RoundToInt(fHead * 1.9f);
+            float ctrlY = headY + headH + fCtrl * 0.4f;
+            float ctrlH = m_controlsStyle.CalcHeight(new GUIContent(kControlsLaunch), cw) + line;
+            float ctaY = ctrlY + ctrlH + fCta * 1.2f;
+            float ctaH = Mathf.RoundToInt(fCta * 1.9f);
+
+            // Banner lockup: ONE rotated GUI space holds the gold band and
+            // the outlined title, so they rotate together. Dark ink on gold
+            // reads across the whole wide word; no drop shadow, no burst.
+            // The plaque is drawn above, so the band can never cover it.
+            Matrix4x4 savedMatrix = GUI.matrix;
+            GUIUtility.RotateAroundPivot(-2.5f, new Vector2(w * 0.5f, titleCentreY));
+
+            GUI.color = new Color(1f, 0.78f, 0.15f, 0.97f);
+            GUI.DrawTexture(new Rect(w * 0.5f - bandW * 0.5f, titleCentreY - bandH * 0.5f, bandW, bandH),
                 Texture2D.whiteTexture);
             GUI.color = Color.white;
 
-            float y = h * 0.30f;
-            DrawOutlined(new Rect(0f, y, w, m_titleFontSize + 10f),
-                kTitle, m_titleStyle, Color.white, kOutline, 3);
-            y += m_titleFontSize + 20f;
-            DrawOutlined(new Rect(0f, y, w, m_taglineFontSize + 10f),
-                kTagline, m_taglineStyle, kTaglineFace, kOutline, 1);
-            y += m_taglineFontSize + 20f;
-            GUI.Label(new Rect(0f, y, w, m_hintFontSize + 10f), m_played ? kHintResume : kHintFirst, m_hintStyle);
-            GUI.Label(new Rect(0f, h * 0.55f, w, 3f * (m_controlsFontSize + 8f)), kControls, m_controlsStyle);
+            int tOff = Mathf.Max(2, Mathf.RoundToInt(fTitle * 0.055f));
+            DrawOutlined(new Rect(w * 0.5f - bandW * 0.5f, titleCentreY - bandH * 0.5f, bandW, bandH),
+                kTitle, m_titleStyle, new Color(0.07f, 0.08f, 0.10f), new Color(1f, 1f, 1f, 0.95f), tOff);
+
+            GUI.matrix = savedMatrix;
+
+            DrawOutlined(new Rect(0f, tagY, w, tagH), kTagline, m_taglineStyle, kTaglineFace, kOutline, 2);
+            GUI.Label(new Rect(x, bodyY, cw, bodyH), kBody, m_bodyStyle);
+            // Plain gold label, no outline: at 12-24 px the 8-copy outline
+            // smears into a grey ghost on the dark plaque.
+            GUI.Label(new Rect(x, headY, cw, headH), kHowToHeading, m_headingStyle);
+            GUI.Label(new Rect(x, ctrlY, cw, ctrlH), kControlsLaunch, m_controlsStyle);
+
+            // Plain white label, no outline (same smearing as the heading).
+            // GUI.color does not tint GUI.Label text, so the pulse rides on
+            // the style colour; floored at 0.90 so a screenshot never catches
+            // it nearly transparent.
+            m_ctaStyle.normal.textColor =
+                new Color(1f, 1f, 1f, 0.90f + 0.10f * Mathf.Sin(Time.unscaledTime * 6f));
+            GUI.Label(new Rect(0f, ctaY, w, ctaH), kCta, m_ctaStyle);
         }
 
-        private static GUIStyle MakeCenteredStyle(int fontSize)
+        private void DrawPauseCard(float w, float h)
+        {
+            float cw = Mathf.Min(760f, w - 40f);
+            float x = (w - cw) * 0.5f;
+            float line = 4f;
+
+            GUI.color = new Color(0f, 0f, 0f, m_dimAlpha);
+            GUI.DrawTexture(new Rect(0f, 0f, w, h), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+
+            float fTitle = m_pauseTitleStyle.fontSize;
+            float fTag = m_taglineStyle.fontSize;
+            float fCtrl = m_controlsStyle.fontSize;
+            float titleY = h * 0.22f;
+            float titleH = fTitle + line;
+            float tagY = titleY + titleH + fTag * 0.25f;
+            float tagH = fTag + line;
+            float resumeY = tagY + tagH + fTag * 0.9f;
+            float resumeH = fTag + line;
+            float ctrlY = resumeY + resumeH + fCtrl * 0.8f;
+            float ctrlH = 3f * (fCtrl + line);
+
+            // Compact plaque: title, tagline, resume hint, three control lines.
+            float plaqueTop = h * kPausePlaqueTop;
+            float plaqueH = Mathf.Min(340f, h * 0.85f);
+            GUI.color = new Color(0f, 0f, 0f, kPlaqueAlpha);
+            GUI.DrawTexture(new Rect(x, plaqueTop, cw, plaqueH), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+
+            GUI.Label(new Rect(0f, titleY, w, titleH), kTitle, m_pauseTitleStyle);
+            DrawOutlined(new Rect(0f, tagY, w, tagH), kTagline, m_taglineStyle, kTaglineFace, kOutline, 1);
+            GUI.Label(new Rect(x, resumeY, cw, resumeH), kHintResume, m_taglineStyle);
+            GUI.Label(new Rect(x, ctrlY, cw, ctrlH), kControlsPause, m_controlsStyle);
+
+        }
+
+        private static GUIStyle MakeCenteredStyle(int fontSize, int padding)
         {
             var style = new GUIStyle(GUI.skin.label);
             style.fontSize = fontSize;
             style.alignment = TextAnchor.MiddleCenter;
             style.normal.textColor = Color.white;
+            style.padding = new RectOffset(padding, padding, padding, padding);
             return style;
         }
 
