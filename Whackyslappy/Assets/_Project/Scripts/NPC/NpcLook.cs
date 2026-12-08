@@ -66,9 +66,9 @@ namespace WhackySlappy.NPC
         /// cast index — 3 of every 5 NPCs (the 0, 1 and 3 slots of the
         /// 5-cycle) wear a hat. hatIndex cycles 0..3 across HATTED NPCs
         /// only (separate counter), so consecutive hatted NPCs get
-        /// different shapes; it is unused when hasHat is false. The
-        /// returned hat colour is the shirt darkened 30%, while AddHat
-        /// paints each hat with the shirt lerped 55% toward white.
+        /// different shapes; it is unused when hasHat is false. The hat
+        /// colour is the NPC shirt colour blended 55% toward white —
+        /// AddHat paints each hat with Color.Lerp(shirt, white, 0.55).
         /// </summary>
         public static void Next(out Color shirt, out Color skin, out Color hat, out int hatIndex, out bool hasHat)
         {
