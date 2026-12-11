@@ -18,9 +18,8 @@ namespace WhackySlappy.Core
         [SerializeField] private int m_scoreFontSize = 42;    // large score number
         [SerializeField] private int m_comboFontSize = 26;    // combo pill label
         [SerializeField] private float m_plaqueInsetPx = 26f; // plaque inset, top and right
-        [SerializeField] private float m_plaqueWFrac = 0.26f; // plaque width, fraction of screen
-        [SerializeField] private float m_plaqueHFrac = 0.17f; // plaque height floor, fraction of screen
-        [SerializeField] private float m_plaquePadPx = 10f;   // content padding inside the plaque
+        [SerializeField] private float m_plaqueWFrac = 0.22f; // plaque width, fraction of screen
+        [SerializeField] private float m_plaquePadPx = 12f;   // content padding inside the plaque
 
         // Cartoon styling constants: an 8-direction black outline, a gold
         // rim around the dark plaque, a font punch on the score and a
@@ -32,11 +31,11 @@ namespace WhackySlappy.Core
         private const int kComboPillMinCombo = 3;     // pill appears at combo >= 3
         private const float kComboPillGapPx = 8f;     // pill top below the plaque bottom
         private const float kComboPillPadPx = 24f;    // pill width = label + 24 px
-        private const int kRimPx = 3;                 // gold rim thickness
-        private const int kRimCornerPx = 16;          // rim corner radius
+        private const int kRimPx = 4;                 // gold rim thickness
+        private const int kRimCornerPx = 18;          // rim corner radius (face = 18 - 4 = 14)
         private static readonly Color kOutline = new Color(0f, 0f, 0f, 1f);
         private static readonly Color kGold = new Color(1.00f, 0.80f, 0.25f);
-        private static readonly Color kPlaqueColor = new Color(0.10f, 0.11f, 0.16f, 0.88f);
+        private static readonly Color kPlaqueColor = new Color(0.13f, 0.11f, 0.17f, 0.95f);
         private static readonly Color kComboPillGold = new Color(1.00f, 0.85f, 0.25f);
         private static readonly Color kComboInk = new Color(0.15f, 0.10f, 0.05f);
 
@@ -117,9 +116,9 @@ namespace WhackySlappy.Core
                 m_killsStyle = MakeLabelStyle(m_smallFontSize);
                 m_chipStyle = MakeLabelStyle(m_smallFontSize);
                 m_chipStyle.normal.textColor = kGold;
-                // The combo pill label: bold, dark, centred inside the pill.
+                // The combo pill label: bold, dark ink, centred inside the
+                // pill (MakeLabelStyle already centres every label).
                 m_comboStyle = MakeLabelStyle(m_comboFontSize);
-                m_comboStyle.alignment = TextAnchor.MiddleCenter;
                 m_comboStyle.fontStyle = FontStyle.Bold;
                 m_comboStyle.normal.textColor = kComboInk;
             }
@@ -174,16 +173,18 @@ namespace WhackySlappy.Core
                     m_comboPunch = 0f;
             }
 
-            // Plaque: 26 px in from the top and right of the screen, 26%
-            // of the screen wide, at least 17% of the screen tall and
-            // always tall enough for the three content rows plus 10 px
-            // padding top and bottom. Gold rim first (3 px larger on every
-            // side, corner radius 16), dark face drawn on top.
+            // Plaque: 26 px in from the top and right of the screen, 22%
+            // of the screen wide and exactly as tall as its content plus
+            // 12 px padding top and bottom (no screen-fraction floor). The
+            // score row reserves the PUNCHED font height (1.18x the score
+            // font), so the punch can never grow into its neighbours.
+            // Gold rim first (4 px larger on every side, corner radius 18),
+            // dark face drawn on top with corner radius 14.
             float chipH = LabelHeight(m_smallFontSize);
-            float scoreH = LabelHeight(m_scoreFontSize);
-            float contentH = chipH + scoreH + chipH;
-            float plaqueH = Mathf.Max(Screen.height * m_plaqueHFrac,
-                contentH + 2f * m_plaquePadPx);
+            float scoreRowH = LabelHeight(
+                Mathf.RoundToInt(m_scoreFontSize * (1f + kPunchAmount)));
+            float contentH = chipH + scoreRowH + chipH;
+            float plaqueH = contentH + 2f * m_plaquePadPx;
             float plaqueW = Screen.width * m_plaqueWFrac;
             float plaqueX = Screen.width - m_plaqueInsetPx - plaqueW;
             float plaqueY = m_plaqueInsetPx;
@@ -193,19 +194,19 @@ namespace WhackySlappy.Core
             UiShapes.DrawRoundedRect(new Rect(plaqueX, plaqueY, plaqueW, plaqueH),
                 kPlaqueColor, kRimCornerPx - kRimPx);
 
-            // Content column, right-aligned inside the plaque: the gold
-            // SCORE chip, the big outlined number, the SLAPPED row. Every
-            // rect is the 1.9x-font + 4 px floor box, so the rows stack
-            // edge to edge without overlapping.
+            // Content column: the gold SCORE chip, the big outlined number
+            // and the SLAPPED row. Every row rect is a full-width box, so
+            // the rows stack edge to edge and each one centres itself on
+            // the same vertical axis inside the plaque.
             float contentX = plaqueX + m_plaquePadPx;
             float contentW = plaqueW - 2f * m_plaquePadPx;
             float rowY = plaqueY + m_plaquePadPx;
 
             GUI.Label(new Rect(contentX, rowY, contentW, chipH), "SCORE", m_chipStyle);
             rowY += chipH;
-            DrawOutlined(new Rect(contentX, rowY, contentW, scoreH),
+            DrawOutlined(new Rect(contentX, rowY, contentW, scoreRowH),
                 m_scoreText, m_scoreStyle, Color.white, kOutline, 3);
-            rowY += scoreH;
+            rowY += scoreRowH;
             GUI.Label(new Rect(contentX, rowY, contentW, chipH), m_killsText, m_killsStyle);
 
             // Combo pill under the plaque: gold with dark bold text, shown
@@ -239,12 +240,16 @@ namespace WhackySlappy.Core
             return Mathf.RoundToInt(fontSize * 1.9f) + 4f;
         }
 
-        /// <summary>Right-aligned label style built once from GUI.skin.</summary>
+        /// <summary>
+        /// Label style shared by every plaque row and the pill: centred
+        /// (MiddleCenter), so the SCORE chip, the number, the SLAPPED row
+        /// and the pill label all sit on the same axis inside their boxes.
+        /// </summary>
         private static GUIStyle MakeLabelStyle(int fontSize)
         {
             var style = new GUIStyle(GUI.skin.label);
             style.fontSize = fontSize;
-            style.alignment = TextAnchor.UpperRight;
+            style.alignment = TextAnchor.MiddleCenter;
             style.normal.textColor = Color.white;
             return style;
         }

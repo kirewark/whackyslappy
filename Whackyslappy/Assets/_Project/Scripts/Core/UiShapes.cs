@@ -79,11 +79,17 @@ namespace WhackySlappy.Core
             GUI.color = Color.white;
 
             // Then the four corner patches from the rounded texture, drawn
-            // on top. Source UVs are Unity bottom-up; GUI rects are top-down.
-            DrawSlice(c, new Rect(x, y, radW, radH), new Rect(0f, c1, c0, c0));           // top-left
-            DrawSlice(c, new Rect(x + w - radW, y, radW, radH), new Rect(c1, c1, c0, c0)); // top-right
-            DrawSlice(c, new Rect(x, y + h - radH, radW, radH), new Rect(0f, 0f, c0, c0)); // bottom-left
-            DrawSlice(c, new Rect(x + w - radW, y + h - radH, radW, radH), new Rect(c1, 0f, c0, c0)); // bottom-right
+            // on top. Each patch is dilated 1 px INWARD (toward the bands)
+            // so it always overlaps the solid fill: edge-to-edge patches
+            // left a 1 px seam where the corner texture's antialiased
+            // border met the bands. The dilation never grows past the rect,
+            // so the rounded silhouette stays exactly rad. Source UVs are
+            // Unity bottom-up; GUI rects are top-down.
+            const float seam = 1f;
+            DrawSlice(c, new Rect(x, y, radW + seam, radH + seam), new Rect(0f, c1, c0, c0));           // top-left
+            DrawSlice(c, new Rect(x + w - radW - seam, y, radW + seam, radH + seam), new Rect(c1, c1, c0, c0)); // top-right
+            DrawSlice(c, new Rect(x, y + h - radH - seam, radW + seam, radH + seam), new Rect(0f, 0f, c0, c0)); // bottom-left
+            DrawSlice(c, new Rect(x + w - radW - seam, y + h - radH - seam, radW + seam, radH + seam), new Rect(c1, 0f, c0, c0)); // bottom-right
 
             GUI.color = Color.white;
         }
