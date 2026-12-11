@@ -3,6 +3,10 @@
 Status at 2026-11-14: Step 1 (arena, player) works in play test. Steps 2–5 exist in code but feel wrong.
 Reference: `Design.md` (sections cited below). Each task = 1–2 files, done by a Qwen worker, reviewed + committed by the orchestrator.
 
+> **Visual refinement pass moved to `VISUAL_PASS.md`** (2026-12-11): phases V1-V9, the
+> portfolio-build look (launch card, HUD, sky, NPC comedy, comic impact words, dressing,
+> ground). Visual only; it does not change gameplay tuning.
+>
 > **Strategic plan moved to `STRATEGY.md`** (2026-11-29): portfolio finalization phases F/G,
 > the ad-supported store fork (G6–G9), and the content roadmap (stages, mechanics). This file
 > stays the tactical list for phases A–E.
