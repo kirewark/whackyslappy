@@ -12,33 +12,62 @@ namespace WhackySlappy.Core
     {
         [SerializeField, Range(0f, 1f)] private float m_dimAlpha = 0.45f;
 
-        // Poster look: a lower full-screen dim plus a centred dark
+        // Pause card: a lower full-screen dim plus a centred dark
         // plaque, so the arena stays visible around the title block.
         // WebGL blends UI alpha in linear space, so 0.6 renders dimmer
-        // than it reads; the plaques keep a heavier alpha on purpose.
+        // than it reads; the plaque keeps a heavier alpha on purpose.
         private const float kPlaqueAlpha = 0.88f;
-        private const float kLaunchBlockTop = 0.16f;    // where the card content starts
-        private static readonly Color kOutline = new Color(0f, 0f, 0f, 0.85f);
-        private static readonly Color kTaglineFace = new Color(1f, 0.85f, 0.4f);
+
+        // Launch card geometry: a fixed fraction of the screen, centred
+        // (the plaque lesson carries over — never derived from the
+        // content chain). The whole card leans -1.5 degrees around its
+        // centre; the gold title band leans a further -2.5 degrees.
+        private const float kCardWFrac = 0.62f;
+        private const float kCardHFrac = 0.74f;
+        private const float kCardTiltDeg = -1.5f;
+        private const float kBandTiltDeg = -2.5f;
+        private const float kShadowDropY = 7f;       // shadow offset under the card
+        private const int kCardBorderPx = 4;         // dark rim around the cream face
+        private const int kCardCornerPx = 24;
+        private const int kBandCornerPx = 14;
+        private const int kKeyCornerPx = 8;
+        private const int kKeyPadPx = 12;            // key cap width = label + 12 px
+        private const int kCtaBorderPx = 3;
+        private const float kBandTopFrac = 0.06f;    // band top, fraction of card height
+        private const float kBandWFrac = 0.86f;      // band width, fraction of card width
+        private const float kRowsTopFrac = 0.46f;    // first key-cap row
+        private const float kRowPitchFrac = 0.085f;  // row-to-row spacing
+        private const float kKeyCapHFrac = 1.35f;    // key cap height = 1.35 * row font
+        private const float kCtaWFrac = 0.42f;       // pill width, fraction of card width
+        private const float kCtaHFrac = 0.10f;       // pill height, fraction of card height
+        private const float kCtaBottomFrac = 0.06f;  // pill bottom above the card bottom
 
         // Set every frame from Update (CardVisible = m_shown): ScoreHud
         // reads it and skips its draw pass while a card covers the
         // screen, so COMBO/KOs never render on top of the plaque.
         public static bool CardVisible;
 
+        // Launch card palette: warm cream face, dark rim, gold band, inky
+        // text. The rim is a rounded rect 4 px larger on every side, drawn
+        // first, with the cream face on top.
+        private static readonly Color kShadowColor = new Color(0f, 0f, 0f, 0.30f);
+        private static readonly Color kCardFaceColor = new Color(1.00f, 0.97f, 0.88f);
+        private static readonly Color kCardEdgeColor = new Color(0.14f, 0.11f, 0.09f);
+        private static readonly Color kBandGoldColor = new Color(1.00f, 0.78f, 0.15f);
+        private static readonly Color kCtaGoldColor = new Color(1.00f, 0.70f, 0.10f);
+        private static readonly Color kTitleInk = new Color(0.10f, 0.09f, 0.09f);
+        private static readonly Color kTaglineInk = new Color(0.36f, 0.22f, 0.10f);
+        private static readonly Color kKeyCapColor = new Color(0.18f, 0.16f, 0.20f);
+        private static readonly Color kRowInk = new Color(0.20f, 0.16f, 0.12f);
+
         // Keys verified against PlayerInputReader bindings and README controls.
-        // The slap line states the verified mechanic: PRESS left mouse to start
-        // the aim hold, DRAG/flick, RELEASE to swing; a tap or a flick below the
-        // drag threshold cancels; look is slowed while held.
+        // One row per input: a dark key cap with the key label, then the
+        // action text 10 px after it.
+        private static readonly string[] kRowKeys = { "W A S D", "LEFT MOUSE", "RIGHT MOUSE", "ESC" };
+        private static readonly string[] kRowActions =
+            { "walk", "slap - hold to charge", "leg sweep", "pause" };
         private const string kTitle = "WHACKYSLAPPY";
         private const string kTagline = "a slap physics comedy";
-        private const string kBody = "Find the goobers. Slap them silly. The physics does the rest.";
-        private const string kHowToHeading = "HOW TO PLAY";
-        private const string kControlsLaunch =
-            "WASD move    Space jump    Left Shift sprint\n" +
-            "Hold LEFT MOUSE and flick the mouse to aim, then release to SLAP\n" +
-            "Flick left, right, up or down - the swing follows your flick\n" +
-            "Right mouse leg sweep    Esc pause";
         private const string kCta = "CLICK TO PLAY";
         private const string kHintResume = "Paused - click to resume";
         private const string kControlsPause =
@@ -46,8 +75,8 @@ namespace WhackySlappy.Core
             "Hold Left Mouse, flick, release to slap    Right Mouse leg sweep\n" +
             "Esc pause    Click to resume";
 
-        private GUIStyle m_titleStyle, m_taglineStyle, m_bodyStyle,
-            m_headingStyle, m_controlsStyle, m_ctaStyle, m_pauseTitleStyle;
+        private GUIStyle m_titleStyle, m_launchTagStyle, m_keyStyle, m_rowStyle,
+            m_taglineStyle, m_controlsStyle, m_ctaStyle, m_pauseTitleStyle;
         private bool m_shown, m_played;
         private float m_cachedHeight = -1f;
 
@@ -93,23 +122,33 @@ namespace WhackySlappy.Core
             if (Mathf.Abs(h - m_cachedHeight) > 1f)
             {
                 m_cachedHeight = h;
-                int fTitle = Mathf.Clamp(Mathf.RoundToInt(h * 0.085f), 24, 88);
+                // Launch card: every size scales with Screen.height; the
+                // clamps keep the card legible from 440 px up.
+                int fTitle = Mathf.Clamp(Mathf.RoundToInt(h * 0.075f), 24, 88);
                 int fTag = Mathf.Clamp(Mathf.RoundToInt(h * 0.030f), 13, 26);
-                int fBody = Mathf.Clamp(Mathf.RoundToInt(h * 0.023f), 11, 20);
-                int fHead = Mathf.Clamp(Mathf.RoundToInt(h * 0.026f), 12, 24);
+                int fRow = Mathf.Clamp(Mathf.RoundToInt(h * 0.022f), 12, 19);
+                int fCta = Mathf.Clamp(Mathf.RoundToInt(h * 0.038f), 14, 30);
+                // Pause card: unchanged fractions, its own cached styles.
                 int fCtrl = Mathf.Clamp(Mathf.RoundToInt(h * 0.022f), 11, 19);
-                int fCta = Mathf.Clamp(Mathf.RoundToInt(h * 0.030f), 14, 28);
-                m_titleStyle = MakeCenteredStyle(fTitle, 18);
+                int fPauseTitle = Mathf.Clamp(Mathf.RoundToInt(h * 0.085f), 24, 88);
+                m_titleStyle = MakeCenteredStyle(fTitle, 4);
+                m_titleStyle.fontStyle = FontStyle.Bold;
+                m_launchTagStyle = MakeCenteredStyle(fTag, 4);
+                m_launchTagStyle.fontStyle = FontStyle.Bold;
+                m_launchTagStyle.normal.textColor = kTaglineInk;
+                // Key caps and rows: padding 0 so the 1.9x row box can never
+                // be taller than the row pitch (the floor rule still holds).
+                m_keyStyle = MakeCenteredStyle(fRow, 0);
+                m_keyStyle.fontStyle = FontStyle.Bold;
+                m_rowStyle = MakeCenteredStyle(fRow, 0);
+                m_rowStyle.alignment = TextAnchor.MiddleLeft;
+                m_rowStyle.normal.textColor = kRowInk;
+                m_ctaStyle = MakeCenteredStyle(fCta, 4);
+                m_ctaStyle.fontStyle = FontStyle.Bold;
+                m_ctaStyle.normal.textColor = kTitleInk;
                 m_taglineStyle = MakeCenteredStyle(fTag, 6);
-                m_bodyStyle = MakeCenteredStyle(fBody, 8);
-                m_bodyStyle.wordWrap = true;
-                m_headingStyle = MakeCenteredStyle(fHead, 6);
-                // Plain gold face, no outline: the 8-copy DrawOutlined trick
-                // smears at this size (12-24 px) into grey ghosts on the plaque.
-                m_headingStyle.normal.textColor = kTaglineFace;
                 m_controlsStyle = MakeCenteredStyle(fCtrl, 6);
-                m_ctaStyle = MakeCenteredStyle(fCta, 8);
-                m_pauseTitleStyle = MakeCenteredStyle(Mathf.Max(24, (int)(fTitle * 0.72f)), 18);
+                m_pauseTitleStyle = MakeCenteredStyle(Mathf.Max(24, (int)(fPauseTitle * 0.72f)), 18);
             }
 
             if (m_played)
@@ -120,100 +159,111 @@ namespace WhackySlappy.Core
 
         private void DrawLaunchCard(float w, float h)
         {
-            float cw = Mathf.Min(760f, w - 40f);
-            float x = (w - cw) * 0.5f;
-            float y = h * kLaunchBlockTop;
-            float line = 4f; // slack so descenders never clip at these sizes
+            // Card geometry: fixed fractions of the screen, centred, leaning
+            // -1.5 degrees. ONE rotated GUI space holds the whole card, so
+            // shadow, band, rows and pill share the tilt and every rect
+            // below is measured in card space.
+            float cardW = w * kCardWFrac;
+            float cardH = h * kCardHFrac;
+            float cardX = (w - cardW) * 0.5f;
+            float cardY = (h - cardH) * 0.5f;
+            float cardCX = w * 0.5f;
+            float cardCY = h * 0.5f;
 
-            // Lower full-screen dim under the plaque.
+            // Dim the playfield behind the card, same as the plaque did.
             GUI.color = new Color(0f, 0f, 0f, m_dimAlpha);
             GUI.DrawTexture(new Rect(0f, 0f, w, h), Texture2D.whiteTexture);
             GUI.color = Color.white;
 
-            // Fixed plaque: a set fraction of the screen, NOT derived from the
-            // content chain (three derivations of the bottom edge came out
-            // wrong; the fixed panel is the settled design). Drawn before any
-            // content, so dim first, plaque second, content third.
-            float plaqueTop = h * 0.10f;
-            float plaqueH = h * 0.70f;
-            GUI.color = new Color(0f, 0f, 0f, kPlaqueAlpha);
-            GUI.DrawTexture(new Rect(x, plaqueTop, cw, plaqueH), Texture2D.whiteTexture);
-            GUI.color = Color.white;
-
-            // Measure the content stack, then draw it over the plaque.
-            float fTitle = m_titleStyle.fontSize;
-            float fTag = m_taglineStyle.fontSize;
-            float fBody = m_bodyStyle.fontSize;
-            float fHead = m_headingStyle.fontSize;
-            float fCtrl = m_controlsStyle.fontSize;
-            float fCta = m_ctaStyle.fontSize;
-            float titleY = y;
-            float titleH = fTitle + line;
-
-            // Measure the banner BEFORE the text stack: the tagline must
-            // start below the banner's lowest point, so bandBottom feeds tagY.
-            Vector2 titleSize = m_titleStyle.CalcSize(new GUIContent(kTitle));
-            float titleCentreY = titleY + titleH * 0.5f;
-            // Wide enough that no glyph spills off the band onto the sky,
-            // capped at 94% of the screen width.
-            float bandW = Mathf.Min(w * 0.94f, titleSize.x + fTitle * 1.25f);
-            float bandH = fTitle * 1.70f;
-            // Rotating the band about its centre drops its corners past the
-            // flat bottom edge by bandW*0.5*sin(2.5 deg) ~= bandW*0.0218.
-            float bandBottom = titleCentreY + bandH * 0.5f + bandW * 0.5f * 0.0218f + 6f;
-
-            float tagY = Mathf.Max(titleY + titleH + line * 0.75f, bandBottom);
-            // +10f (not +line): descenders on p/y need more room than the
-            // +4f slack at tagline sizes, or they clip against the rect.
-            // RoomyHeight snaps it up when the style's vertical padding
-            // would still eat the glyphs (padding 6 -> floor fTag + 16).
-            float tagH = RoomyHeight(fTag, m_taglineStyle, fTag + 10f);
-            float bodyY = tagY + tagH + fBody * 0.5f;
-            float bodyH = RoomyHeight(fBody, m_bodyStyle,
-                m_bodyStyle.CalcHeight(new GUIContent(kBody), cw) + line);
-            float headY = bodyY + bodyH + fHead * 0.9f;
-            // 1.9x font height: a rect of font+4 clips the glyphs, since
-            // MiddleCenter needs vertical slack to centre a full line.
-            // RoomyHeight adds the style's vertical padding when the 1.9x
-            // box alone is shorter than font + padding + 4.
-            float headH = RoomyHeight(fHead, m_headingStyle, Mathf.RoundToInt(fHead * 1.9f));
-            float ctrlY = headY + headH + fCtrl * 0.4f;
-            float ctrlH = m_controlsStyle.CalcHeight(new GUIContent(kControlsLaunch), cw) + line;
-            float ctaY = ctrlY + ctrlH + fCta * 1.2f;
-            float ctaH = RoomyHeight(fCta, m_ctaStyle, Mathf.RoundToInt(fCta * 1.9f));
-
-            // Banner lockup: ONE rotated GUI space holds the gold band and
-            // the outlined title, so they rotate together. Dark ink on gold
-            // reads across the whole wide word; no drop shadow, no burst.
-            // The plaque is drawn above, so the band can never cover it.
             Matrix4x4 savedMatrix = GUI.matrix;
-            GUIUtility.RotateAroundPivot(-2.5f, new Vector2(w * 0.5f, titleCentreY));
+            GUIUtility.RotateAroundPivot(kCardTiltDeg, new Vector2(cardCX, cardCY));
+            Matrix4x4 cardMatrix = GUI.matrix;
 
-            GUI.color = new Color(1f, 0.78f, 0.15f, 0.97f);
-            GUI.DrawTexture(new Rect(w * 0.5f - bandW * 0.5f, titleCentreY - bandH * 0.5f, bandW, bandH),
-                Texture2D.whiteTexture);
-            GUI.color = Color.white;
+            // Shadow: card-sized, dropped kShadowDropY, same corners.
+            UiShapes.DrawRoundedRect(new Rect(cardX, cardY + kShadowDropY, cardW, cardH),
+                kShadowColor, kCardCornerPx);
+            // Then the rim: a rounded rect 4 px larger on every side (corner
+            // radius grows by the same 4 px), cream face drawn on top.
+            UiShapes.DrawRoundedRect(new Rect(cardX - kCardBorderPx, cardY - kCardBorderPx,
+                cardW + 2f * kCardBorderPx, cardH + 2f * kCardBorderPx),
+                kCardEdgeColor, kCardCornerPx + kCardBorderPx);
+            UiShapes.DrawRoundedRect(new Rect(cardX, cardY, cardW, cardH),
+                kCardFaceColor, kCardCornerPx);
 
-            int tOff = Mathf.Max(2, Mathf.RoundToInt(fTitle * 0.055f));
-            DrawOutlined(new Rect(w * 0.5f - bandW * 0.5f, titleCentreY - bandH * 0.5f, bandW, bandH),
-                kTitle, m_titleStyle, new Color(0.07f, 0.08f, 0.10f), new Color(1f, 1f, 1f, 0.95f), tOff);
+            // Title band: gold, 1.9x the title font tall, 86% of the card
+            // wide, top edge kBandTopFrac down the card, leaning a further
+            // kBandTiltDeg about its own centre.
+            float fTitle = m_titleStyle.fontSize;
+            float bandW = cardW * kBandWFrac;
+            float bandH = fTitle * 1.9f;
+            float bandTop = cardY + cardH * kBandTopFrac;
+            float bandCX = cardCX;
+            float bandCY = bandTop + bandH * 0.5f;
+            Rect bandRect = new Rect(bandCX - bandW * 0.5f, bandTop, bandW, bandH);
+            // Rotating the band drops its corners past the flat bottom edge
+            // by bandW*0.5*sin(2.5 deg) ~= bandW*0.0218; the tagline starts
+            // below that lowest point, so nothing overlaps.
+            float bandBottom = bandTop + bandH + bandW * 0.0218f;
+
+            GUIUtility.RotateAroundPivot(kBandTiltDeg, new Vector2(bandCX, bandCY));
+            UiShapes.DrawRoundedRect(bandRect, kBandGoldColor, kBandCornerPx);
+            // The one outlined text on the card: dark face, 3 px white
+            // outline (eight copies first, face last).
+            DrawOutlined(bandRect, kTitle, m_titleStyle, kTitleInk, Color.white, 3);
+            GUI.matrix = cardMatrix; // back to card space for the rest
+
+            // Tagline: bold dark brown, centred, no outline.
+            float fTag = m_launchTagStyle.fontSize;
+            float tagH = RoomyHeight(fTag, m_launchTagStyle, fTag * 1.9f);
+            float tagY = bandBottom + fTag * 0.3f;
+            GUI.Label(new Rect(cardX, tagY, cardW, tagH), kTagline, m_launchTagStyle);
+
+            // Key-cap rows: first row top at kRowsTopFrac of the card, row
+            // pitch kRowPitchFrac. Each row is centred as a whole: cap,
+            // 10 px gap, action text. The row box is the 1.9x-font + 4 px
+            // floor box, which fits inside the row pitch at the clamped
+            // fonts, so no two row rects ever overlap.
+            float fRow = m_keyStyle.fontSize;
+            float capH = fRow * kKeyCapHFrac;
+            float rowH = Mathf.RoundToInt(fRow * 1.9f) + 4f;
+            float rowsTop = cardY + cardH * kRowsTopFrac;
+            float rowPitch = cardH * kRowPitchFrac;
+            for (int i = 0; i < kRowKeys.Length; i++)
+            {
+                Vector2 keySize = m_keyStyle.CalcSize(new GUIContent(kRowKeys[i]));
+                Vector2 actSize = m_rowStyle.CalcSize(new GUIContent(kRowActions[i]));
+                float capW = keySize.x + kKeyPadPx;
+                float rowX = cardCX - (capW + 10f + actSize.x) * 0.5f;
+                float rowY = rowsTop + rowPitch * i;
+
+                // Cap, vertically centred in the row box.
+                Rect capRect = new Rect(rowX, rowY + (rowH - capH) * 0.5f, capW, capH);
+                UiShapes.DrawRoundedRect(capRect, kKeyCapColor, kKeyCornerPx);
+                GUI.Label(capRect, kRowKeys[i], m_keyStyle);
+
+                // Action text starts 10 px after the cap; the +8f slack
+                // keeps a wide glyph from clipping the measured width.
+                GUI.Label(new Rect(capRect.xMax + 10f, rowY, actSize.x + 8f, rowH),
+                    kRowActions[i], m_rowStyle);
+            }
+
+            // CTA pill near the card bottom: dark rim, gold face, dark bold
+            // label. The whole lockup scales 1.00-1.05 around the pill centre
+            // at 1.2 Hz (7.54 rad/s); the pulse rides the matrix, not the
+            // style colour, so the label scales with the pill.
+            float pillW = cardW * kCtaWFrac;
+            float pillH = cardH * kCtaHFrac;
+            float pillCY = cardY + cardH * (1f - kCtaBottomFrac) - pillH * 0.5f;
+            float pulse = 1.025f + 0.025f * Mathf.Sin(Time.unscaledTime * 7.54f);
+            GUIUtility.ScaleAroundPivot(new Vector2(pulse, pulse), new Vector2(cardCX, pillCY));
+            Rect pillRect = new Rect(cardCX - pillW * 0.5f, pillCY - pillH * 0.5f, pillW, pillH);
+            UiShapes.DrawRoundedRect(new Rect(pillRect.x - kCtaBorderPx, pillRect.y - kCtaBorderPx,
+                pillW + 2f * kCtaBorderPx, pillH + 2f * kCtaBorderPx),
+                kCardEdgeColor, Mathf.RoundToInt(pillH * 0.5f) + kCtaBorderPx);
+            UiShapes.DrawPill(pillRect, kCtaGoldColor);
+            GUI.Label(pillRect, kCta, m_ctaStyle);
 
             GUI.matrix = savedMatrix;
-
-            DrawOutlined(new Rect(0f, tagY, w, tagH), kTagline, m_taglineStyle, kTaglineFace, kOutline, 2);
-            GUI.Label(new Rect(x, bodyY, cw, bodyH), kBody, m_bodyStyle);
-            // Plain gold label, no outline: at 12-24 px the 8-copy outline
-            // smears into a grey ghost on the dark plaque.
-            GUI.Label(new Rect(x, headY, cw, headH), kHowToHeading, m_headingStyle);
-            GUI.Label(new Rect(x, ctrlY, cw, ctrlH), kControlsLaunch, m_controlsStyle);
-
-            // Plain white label, no outline (same smearing as the heading).
-            // GUI.color does not tint GUI.Label text, so the pulse rides on
-            // the style colour; floored at 0.90 so a screenshot never catches
-            // it nearly transparent.
-            m_ctaStyle.normal.textColor =
-                new Color(1f, 1f, 1f, 0.90f + 0.10f * Mathf.Sin(Time.unscaledTime * 6f));
-            GUI.Label(new Rect(0f, ctaY, w, ctaH), kCta, m_ctaStyle);
         }
 
         private void DrawPauseCard(float w, float h)
