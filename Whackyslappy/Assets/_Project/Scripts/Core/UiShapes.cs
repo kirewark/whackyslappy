@@ -4,8 +4,9 @@ namespace WhackySlappy.Core
 {
     /// <summary>
     /// Runtime IMGUI shape helper. Builds two tiny white textures once and
-    /// draws rounded rectangles and pills from nine slices, so the corner
-    /// radius never stretches. No assets, no shaders, WebGL-safe.
+    /// draws rounded rectangles and pills from a flat two-band fill plus
+    /// four corner patches, so the corner radius never stretches and no
+    /// seam can show between slices. No assets, no shaders, WebGL-safe.
     /// </summary>
     public static class UiShapes
     {
@@ -67,17 +68,21 @@ namespace WhackySlappy.Core
             float radW = rad;
             float radH = rad;
 
-            // Nine slices: four corners keep the source corner patch, the
-            // four edges stretch the straight band, the middle is solid.
-            // Source UVs are Unity bottom-up; GUI rects are top-down.
+            // Flat fill first: two solid bands that overlap in the middle
+            // cover everything except the four corner squares. Overlapping
+            // quads leave no seam; the old nine-slice version showed 1 px
+            // background gaps where adjacent slices met (the card rim and
+            // the key-cap middles in the first CI frames).
+            GUI.color = c;
+            GUI.DrawTexture(new Rect(x + radW, y, w - 2f * radW, h), s_solid);
+            GUI.DrawTexture(new Rect(x, y + radH, w, h - 2f * radH), s_solid);
+            GUI.color = Color.white;
+
+            // Then the four corner patches from the rounded texture, drawn
+            // on top. Source UVs are Unity bottom-up; GUI rects are top-down.
             DrawSlice(c, new Rect(x, y, radW, radH), new Rect(0f, c1, c0, c0));           // top-left
-            DrawSlice(c, new Rect(x + radW, y, w - 2f * radW, radH), new Rect(c0, c1, c1 - c0, c0)); // top
             DrawSlice(c, new Rect(x + w - radW, y, radW, radH), new Rect(c1, c1, c0, c0)); // top-right
-            DrawSlice(c, new Rect(x, y + radH, radW, h - 2f * radH), new Rect(0f, c0, c0, c1 - c0)); // left
-            DrawSlice(c, new Rect(x + radW, y + radH, w - 2f * radW, h - 2f * radH), new Rect(c0, c0, c1 - c0, c1 - c0)); // middle
-            DrawSlice(c, new Rect(x + w - radW, y + radH, radW, h - 2f * radH), new Rect(c1, c0, c0, c1 - c0)); // right
-            DrawSlice(c, new Rect(x, y + h - radH, radW, radH), new Rect(0f, 0f, c0, c0));           // bottom-left
-            DrawSlice(c, new Rect(x + radW, y + h - radH, w - 2f * radW, radH), new Rect(c0, 0f, c1 - c0, c0)); // bottom
+            DrawSlice(c, new Rect(x, y + h - radH, radW, radH), new Rect(0f, 0f, c0, c0)); // bottom-left
             DrawSlice(c, new Rect(x + w - radW, y + h - radH, radW, radH), new Rect(c1, 0f, c0, c0)); // bottom-right
 
             GUI.color = Color.white;
@@ -93,8 +98,10 @@ namespace WhackySlappy.Core
             DrawRoundedRect(r, c, Mathf.RoundToInt(r.height * 0.5f));
         }
 
-        // One slice of the nine. The source rect is a patch of the rounded
-        // texture; stretching it over the destination keeps corners round.
+        // One of the four corner patches. The source rect is a patch of the
+        // rounded texture; stretching it over the destination keeps the
+        // corners round. (The flat bands cover the edges and the middle —
+        // see DrawRoundedRect.)
         private static void DrawSlice(Color c, Rect dst, Rect src)
         {
             if (dst.width <= 0f || dst.height <= 0f)

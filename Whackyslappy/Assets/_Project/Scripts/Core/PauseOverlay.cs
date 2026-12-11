@@ -22,8 +22,8 @@ namespace WhackySlappy.Core
         // (the plaque lesson carries over — never derived from the
         // content chain). The whole card leans -1.5 degrees around its
         // centre; the gold title band leans a further -2.5 degrees.
-        private const float kCardWFrac = 0.62f;
-        private const float kCardHFrac = 0.74f;
+        private const float kCardWFrac = 0.60f;
+        private const float kCardHFrac = 0.68f;
         private const float kCardTiltDeg = -1.5f;
         private const float kBandTiltDeg = -2.5f;
         private const float kShadowDropY = 7f;       // shadow offset under the card
@@ -221,8 +221,9 @@ namespace WhackySlappy.Core
             // Key-cap rows: first row top at kRowsTopFrac of the card, row
             // pitch kRowPitchFrac. Each row is centred as a whole: cap,
             // 10 px gap, action text. The row box is the 1.9x-font + 4 px
-            // floor box, which fits inside the row pitch at the clamped
-            // fonts, so no two row rects ever overlap.
+            // floor box; at short canvas heights it can exceed the row
+            // pitch by a couple of px (invisible overlap — the drawn
+            // caps and action glyphs stay well apart).
             float fRow = m_keyStyle.fontSize;
             float capH = fRow * kKeyCapHFrac;
             float rowH = Mathf.RoundToInt(fRow * 1.9f) + 4f;

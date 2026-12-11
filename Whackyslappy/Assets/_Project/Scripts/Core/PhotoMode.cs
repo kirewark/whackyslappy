@@ -110,6 +110,12 @@ namespace WhackySlappy.Core
             private float m_savedFov;
             private bool m_fovSaved;
 
+            // Getup shot: the fixed camera rides the knocked NPC at a fixed
+            // world offset (stored at staging), so the NPC stays in frame
+            // after the +Z impulse slides it along the floor.
+            private Camera m_fixedCam;
+            private Vector3 m_getupCamOffset;
+
             private void Update()
             {
                 if (m_staged)
@@ -191,9 +197,13 @@ namespace WhackySlappy.Core
                     // Closer side-on framing (was right * 4, up * 0.9): the
                     // NPC + up * 1.2 eye point at 2.6 m to the side keeps the
                     // whole body and its feet in frame after the knockdown.
+                    // The camera rides the NPC at this fixed offset for the
+                    // whole sampling loop (the 14 N impulse slides the NPC
+                    // along +Z and a plain staged camera fell behind).
                     Vector3 focus = scenarioNpc.transform.position + Vector3.up * 0.8f;
                     Vector3 camPos = scenarioNpc.transform.position + Vector3.right * 2.6f + Vector3.up * 1.2f;
-                    SetFixedCamera(camPos, Quaternion.LookRotation(focus - camPos));
+                    m_getupCamOffset = camPos - scenarioNpc.transform.position;
+                    m_fixedCam = SetFixedCamera(camPos, Quaternion.LookRotation(focus - camPos));
                 }
 
                 StartCoroutine(RunProtocol(hand, scenarioNpc));
@@ -203,9 +213,10 @@ namespace WhackySlappy.Core
             /// Parks the player camera (its AudioListener component stays
             /// enabled on the same GameObject) and renders through a fresh
             /// fixed camera with a higher depth. No materials are created
-            /// here, so DefaultLitMaterial is not needed.
+            /// here, so DefaultLitMaterial is not needed. Returns the fixed
+            /// camera so the getup shot can ride it.
             /// </summary>
-            private static void SetFixedCamera(Vector3 position, Quaternion rotation)
+            private static Camera SetFixedCamera(Vector3 position, Quaternion rotation)
             {
                 Camera playerCam = Camera.main != null
                     ? Camera.main
@@ -217,6 +228,7 @@ namespace WhackySlappy.Core
                 Camera cam = camGo.AddComponent<Camera>();
                 cam.depth = 100f;
                 camGo.transform.SetPositionAndRotation(position, rotation);
+                return cam;
             }
 
             /// <summary>
@@ -295,6 +307,13 @@ namespace WhackySlappy.Core
                     if (m_shot == "slap")
                         AimAtNpcChest(m_playerCam, scenarioNpc);
 
+                    // Getup shot: the fixed camera rides the knocked NPC at
+                    // the staging offset (the 14 N impulse slides the NPC
+                    // along +Z and a plain staged camera fell behind); a
+                    // destroyed camera or NPC keeps the last transform.
+                    if (m_shot == "getup")
+                        FollowGetupCamera(scenarioNpc);
+
                     yield return new WaitForSecondsRealtime(kSampleInterval);
                     Debug.Log("[shot] state " + BuildStateJson());
                 }
@@ -315,6 +334,22 @@ namespace WhackySlappy.Core
                     return;
                 Vector3 chest = npc.transform.position + Vector3.up * 0.9f;
                 cam.transform.rotation = Quaternion.LookRotation(chest - cam.transform.position);
+            }
+
+            /// <summary>
+            /// Moves the getup shot's fixed camera to scenarioNpc.position +
+            /// the staging offset and re-aims it at the NPC's eye point
+            /// (position + up * 0.8). A destroyed camera or NPC keeps the
+            /// last transform, so a destroyed NPC never breaks the loop.
+            /// </summary>
+            private void FollowGetupCamera(NpcController npc)
+            {
+                if (m_fixedCam == null || npc == null)
+                    return;
+                Vector3 camPos = npc.transform.position + m_getupCamOffset;
+                m_fixedCam.transform.position = camPos;
+                m_fixedCam.transform.rotation =
+                    Quaternion.LookRotation((npc.transform.position + Vector3.up * 0.8f) - camPos);
             }
 
             /// <summary>
