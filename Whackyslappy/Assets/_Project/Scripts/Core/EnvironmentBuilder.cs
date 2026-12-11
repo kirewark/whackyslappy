@@ -28,12 +28,14 @@ namespace WhackySlappy.Core
         // dome: the earlier emission-keyword dome created a shader
         // variant WebGL builds strip, rendering BLACK over the clear
         // colour.
-        // Bright clear-day blue: the old grey-blue read as flat empty fog,
-        // and the cloud dressing (SkyDressing) needs a bluer canvas.
-        // HorizonHaze stays CLOSE to SkyColor (rule above: fogged geometry
-        // melts in without a seam; still no skybox and no sky dome).
-        private static readonly Color SkyColor = new Color(0.52f, 0.66f, 0.88f);
-        private static readonly Color HorizonHaze = new Color(0.70f, 0.79f, 0.88f);
+        // Cheerful cartoon daylight: a brighter, warmer blue zenith —
+        // the old mid-blue read as flat empty fog — over a warm pale
+        // horizon haze, so the cloud dressing (SkyDressing) reads as a
+        // sunny sky. HorizonHaze stays CLOSE to SkyColor (rule above:
+        // fogged geometry melts in without a seam; still no skybox and
+        // no sky dome).
+        private static readonly Color SkyColor = new Color(0.56f, 0.74f, 0.95f);
+        private static readonly Color HorizonHaze = new Color(0.80f, 0.86f, 0.92f);
         private static readonly Color AmbientSky = new Color(0.46f, 0.56f, 0.70f);
         // Ambient trilight: ground bounce is a PALE BLUE-GREY, not the
         // old warm brown — the old dark warm ground colour made cloud
@@ -70,17 +72,17 @@ namespace WhackySlappy.Core
         public static Vector3 SpawnDoorForward { get; private set; }
 
         // Fog spans the park: near props stay crisp, far geometry melts
-        // into the haze. The end is pulled out to 200 m because the sky
-        // dressing (clouds, sun disc) sits at 120-190 m and must not be
-        // fully fogged out.
+        // into the haze. The end is pulled out to 240 m because the sky
+        // dressing (clouds, sun disc) sits at 120-190 m: the far clouds
+        // blend into the haze instead of ending in a hard edge.
         private const float FogStart = 25f;
-        private const float FogEnd = 200f;
+        private const float FogEnd = 240f;
         // Far plane for every camera: covers the sky dressing (clouds at
         // 120..190 m, sun disc at 220 m); ground past it is far beyond
-        // the fog end (opaque at 200 m) so any clipping is invisible.
+        // the fog end (opaque at 240 m) so any clipping is invisible.
         private const float CameraFarPlane = 500f;
         private const float SunIntensity = 0.85f;
-        // With fog end at 200 m the plane edge must stay fogged out:
+        // With fog end at 240 m the plane edge must stay fogged out:
         // 800 m wide, so even its corners (~566 m) sit past the fog.
         private const float GroundPlaneSize = 800f;
         // One grass texture tile spans 8 m of world, so the light/dark
@@ -120,8 +122,8 @@ namespace WhackySlappy.Core
             CombineInto(arenaRoot, "Horizon", false, "TreeTrunk");
 
             // Dress the empty sky last: cloud ring + sun disc behind all
-            // park geometry. It chunks its own lumps, so it is outside
-            // the prop CombineInto calls above.
+            // park geometry. It merges its own puffs into one mesh, so
+            // it is outside the prop CombineInto calls above.
             SkyDressing.Build(arenaRoot);
         }
 
