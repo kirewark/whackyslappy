@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -575,7 +574,7 @@ namespace WhackySlappy.Core
             {
                 AudioClip clip = pool[i];
                 if (clip != null &&
-                    clip.name.StartsWith("Sweep_Whoosh", StringComparison.Ordinal))
+                    clip.name.StartsWith("Sweep_Whoosh", System.StringComparison.Ordinal))
                 {
                     sweepOut.Add(clip);
                 }
