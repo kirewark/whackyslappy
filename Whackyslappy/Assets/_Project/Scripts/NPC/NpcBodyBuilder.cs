@@ -6,8 +6,10 @@ namespace WhackySlappy.NPC
 {
     /// <summary>
     /// Adds capsule arms and legs with CharacterJoints to an NPC body built
-    /// by NpcController.Create(). Pure construction helper: no behaviour,
-    /// no Update. The torso root Rigidbody stays the only balance body.
+    /// by NpcController.Create(), plus the visual-only cartoon shoes and
+    /// mittens of VISUAL_PASS V6 (stubby legs, chunky shoes, cream
+    /// mittens). Pure construction: no behaviour, no Update. The torso
+    /// root Rigidbody stays the only balance body.
     /// </summary>
     public static class NpcBodyBuilder
     {
@@ -22,17 +24,69 @@ namespace WhackySlappy.NPC
         internal const float LegLength = 0.5f;
         private const float LegMass = 0.25f;
 
+        // Cartoon-body pass (VISUAL_PASS V6): the NPC build thickens the
+        // shared leg radius by this factor — 35 % thicker, full shared
+        // length — for a stubby stance that matches the chunky shoes.
+        // Shortening the legs was tried and reverted: it lifted the feet
+        // off the support capsule's foot plane (root y -0.8), so the
+        // stubby read comes from thickness plus the shoes alone. The
+        // shared constants above stay untouched because PlayerBody
+        // reuses them.
+        private const float NpcLegThickScale = 1.35f;
+
+        // Cartoon shoes and mittens (VISUAL_PASS V6), world sizes in
+        // metres. A shoe is a flattened sphere 0.20 wide, 0.10 tall and
+        // 0.28 deep, sitting on the leg's bottom cap — the foot plane —
+        // and pushed 0.05 forward along the NPC's +Z so a toe sticks
+        // out; the dark warm brown reads darker than every shirt in the
+        // NpcLook cast. A mitten is a 0.075-radius sphere capping each
+        // arm end, offset outward and forward (see below); the light
+        // warm cream reads against both shirt and ground. Both
+        // are visual only: no collider, no Rigidbody, so the rig count
+        // (Design.md) and every joint stay untouched. They stay four
+        // separate parts rather than two merged meshes the way NpcFace
+        // merges its grin: a merged mesh can only hang off one
+        // transform, and the parts must ride their two separate jointed
+        // limbs through ragdoll.
+        private const float ShoeWidth = 0.20f;
+        private const float ShoeHeight = 0.10f;
+        private const float ShoeDepth = 0.28f;
+        private const float ShoeToeForward = 0.05f;
+        private static readonly Color ShoeColour = new Color(0.22f, 0.16f, 0.14f);
+        private const float MittenRadius = 0.075f;
+        private static readonly Color MittenColour = new Color(0.95f, 0.90f, 0.82f);
+
+        // Mitten placement offset from the arm's bottom tip, in the
+        // body's local frame: outward along X (away from the centre
+        // line) and forward along +Z. The thickened thigh's top cap is
+        // wide at arm-tip height — capsule radius 0.1755 at x = 0.25 —
+        // so a mitten centred on the tip intersects it: 0.03 outward
+        // with the 0.02 forward leaves a -0.036 m gap. The smallest
+        // outward offset that clears the thigh is ~0.068; 0.075 leaves
+        // +0.007 m at idle while the mitten still overlaps the
+        // forearm's bottom cap, so it keeps reading as attached.
+        private const float MittenOutward = 0.075f;
+        private const float MittenForward = 0.02f;
+
         // Attachment points, relative to the npcRoot transform: the root
         // origin sits at hip level; the torso spans y = 0..0.9 with radius
-        // 0.35 (NpcController.Create); feet at -0.8. Hips at x = 0.25 tuck
-        // the upper legs into the rounded torso bottom (cross-section
-        // radius about 0.245 at y = 0.1, so no gap) while their outer edge
-        // at 0.38 sits outside the torso silhouette; below y = 0 the legs
-        // are fully exposed. Shoulders at y = 0.8 sit near the top of the
-        // torso; at x = 0.42 the upper arm (radius 0.09, inner edge 0.33)
-        // just clears the rounded torso top (cross-section radius about
-        // 0.245 at y = 0.8), and with ArmLength 0.45 and Overlap 0.1 the
-        // hands end around y = -0.1, well above the feet.
+        // 0.35 (NpcController.Create). Hips at x = 0.25 tuck the upper
+        // legs into the rounded torso bottom (cross-section radius about
+        // 0.245 at y = 0.1, so no gap) while the stubby legs' outer edge
+        // at about 0.43 (HipX + LegRadius * NpcLegThickScale) sits
+        // outside the torso silhouette; below y = 0 the legs are fully
+        // exposed. The NPC legs keep the shared LegLength — shortening
+        // them lifted the feet off the floor — and read stubby from
+        // thickness alone, so the shin bottom tips stay at
+        // HipY - 2 * LegLength + Overlap = -0.8, exactly where the
+        // root's support capsule (NpcController, kFeetBelowRoot 0.8)
+        // bottoms out; the shoes' soles sit on that same plane.
+        // Shoulders at y = 0.8 sit near the top of the torso; at x =
+        // 0.42 the upper arm (radius 0.09, inner edge 0.33) just clears
+        // the rounded torso top (cross-section radius about 0.245 at y
+        // = 0.8), and with ArmLength 0.45 and Overlap 0.1 the arms end
+        // at y = 0 (ShoulderY - 2 * ArmLength + Overlap), where the
+        // mittens cap them — well above the feet.
         private const float ShoulderX = 0.42f;
         private const float ShoulderY = 0.8f;
         internal const float HipX = 0.25f;
@@ -58,8 +112,10 @@ namespace WhackySlappy.NPC
 
         /// <summary>
         /// Adds two arms (upper + lower capsule each) and two legs (upper +
-        /// lower capsule each) under npcRoot, joins them with CharacterJoints
-        /// and turns off collisions between all body colliders.
+        /// lower capsule each) under npcRoot, joins them with CharacterJoints,
+        /// hangs the visual-only cartoon shoes and mittens of VISUAL_PASS V6
+        /// off the lower limbs, and turns off collisions between all body
+        /// colliders.
         /// </summary>
         public static void AddLimbs(GameObject npcRoot, Material material, Transform torso)
         {
@@ -101,25 +157,47 @@ namespace WhackySlappy.NPC
                 ArmRadius, ArmLength, ArmMass);
             AddJoint(rightForearm.gameObject, rightUpperArm, TopAnchor, 60f, 40f, -10f, 10f);
 
+            // Cartoon-body pass (VISUAL_PASS V6): stubby legs from
+            // thickness only — 35 % thicker than the shared proportions,
+            // full shared length, so the shin bottom tips stay on the
+            // support capsule's foot plane (root y -0.8). The hip
+            // attach points are unchanged: BuildLimb centres each thigh
+            // at HipY - LegLength * 0.5, so the thigh top still sits at
+            // HipY, and AddJoint snaps the joint anchors to these
+            // placements.
+            float legRadius = LegRadius * NpcLegThickScale;
+
             Rigidbody leftThigh = BuildLimb(npcRoot, material, "Leg_L_Upper",
                 new Vector3(-HipX, HipY - LegLength * 0.5f, 0f),
-                LegRadius, LegLength, LegMass);
+                legRadius, LegLength, LegMass);
             AddJoint(leftThigh.gameObject, rootRigidbody, TopAnchor, 35f, 20f, -15f, 15f);
 
             Rigidbody leftShin = BuildLimb(npcRoot, material, "Leg_L_Lower",
                 new Vector3(-HipX, HipY - LegLength - LegLength * 0.5f + Overlap, 0f),
-                LegRadius, LegLength, LegMass);
+                legRadius, LegLength, LegMass);
             AddJoint(leftShin.gameObject, leftThigh, TopAnchor, 60f, 25f, -10f, 10f);
 
             Rigidbody rightThigh = BuildLimb(npcRoot, material, "Leg_R_Upper",
                 new Vector3(HipX, HipY - LegLength * 0.5f, 0f),
-                LegRadius, LegLength, LegMass);
+                legRadius, LegLength, LegMass);
             AddJoint(rightThigh.gameObject, rootRigidbody, TopAnchor, 35f, 20f, -15f, 15f);
 
             Rigidbody rightShin = BuildLimb(npcRoot, material, "Leg_R_Lower",
                 new Vector3(HipX, HipY - LegLength - LegLength * 0.5f + Overlap, 0f),
-                LegRadius, LegLength, LegMass);
+                legRadius, LegLength, LegMass);
             AddJoint(rightShin.gameObject, rightThigh, TopAnchor, 60f, 25f, -10f, 10f);
+
+            // Cartoon-body extras (VISUAL_PASS V6): a chunky shoe on each
+            // leg's bottom cap, a cream mitten on each arm end. Built
+            // here so the lower limbs exist to parent to; both are
+            // collider- and Rigidbody-free visuals, so the ignore pass
+            // below never sees them and the rig count stays ten.
+            Material shoeMaterial = CreatePartMaterial(ShoeColour);
+            AddShoe(npcRoot, leftShin, "Shoe_L", shoeMaterial);
+            AddShoe(npcRoot, rightShin, "Shoe_R", shoeMaterial);
+            Material mittenMaterial = CreatePartMaterial(MittenColour);
+            AddMitten(npcRoot, leftForearm, "Mitten_L", mittenMaterial);
+            AddMitten(npcRoot, rightForearm, "Mitten_R", mittenMaterial);
 
             // Ignore collisions between every pair of body colliders
             // (support capsule, torso, head and all limbs) so the joints
@@ -273,6 +351,133 @@ namespace WhackySlappy.NPC
 
             // Snap the connected anchor to the current world position.
             joint.autoConfigureConnectedAnchor = true;
+        }
+
+        /// <summary>
+        /// Creates a tinted material through DefaultLitMaterial.Create(),
+        /// the same path NpcLook colours its hat parts through — never a
+        /// new shader or imported asset. Returns null when the factory
+        /// fails; callers then skip the tint instead of assigning null.
+        /// </summary>
+        private static Material CreatePartMaterial(Color colour)
+        {
+            Material material = DefaultLitMaterial.Create();
+            if (material != null)
+            {
+                material.color = colour;
+            }
+            return material;
+        }
+
+        /// <summary>
+        /// Adds one chunky cartoon shoe parented to a lower-leg Rigidbody
+        /// (VISUAL_PASS V6): a flattened sphere ShoeWidth x ShoeHeight x
+        /// ShoeDepth in world metres — a sphere primitive is 1 m across,
+        /// so its scale IS the size (the NpcLook.AddPart convention) —
+        /// sitting on the leg's bottom cap (the foot plane) and pushed
+        /// ShoeToeForward along the NPC's +Z so a toe sticks out. The
+        /// sole lands exactly on the support capsule's bottom (root y
+        /// -0.8, NpcController kFeetBelowRoot): the centre sits
+        /// ShoeHeight / 2 above the shin's bottom tip, so the shoe's
+        /// lowest point matches the foot plane to 0.000 m, and the leg
+        /// thickness factor only scales x and z, so it matches the same
+        /// at every thickness. Visual only: the primitive collider is
+        /// destroyed on creation and no Rigidbody is added, so the rig,
+        /// the collider ignore pass and every joint stay untouched.
+        /// Parenting keeps the world placement (the BuildLimb pattern),
+        /// so the shoe keeps its size and rides the leg through
+        /// ragdoll — the reason the two shoes stay separate parts
+        /// instead of one merged mesh.
+        /// </summary>
+        private static void AddShoe(GameObject npcRoot, Rigidbody shin,
+            string shoeName, Material material)
+        {
+            // The leg's bottom cap in world space: the capsule primitive
+            // spans local y = -1..+1, so (0, -1, 0) is the bottom tip at
+            // any leg length, and TransformPoint applies the limb's scale.
+            Vector3 centre = shin.transform.TransformPoint(new Vector3(0f, -1f, 0f));
+            // Raise the centre by half the shoe height so the sole sits
+            // on the foot plane instead of hanging ShoeHeight below it.
+            centre += npcRoot.transform.TransformDirection(Vector3.up)
+                * (ShoeHeight * 0.5f);
+            centre += npcRoot.transform.TransformDirection(Vector3.forward)
+                * ShoeToeForward;
+
+            GameObject shoe = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            shoe.name = shoeName;
+            shoe.transform.position = centre;
+            shoe.transform.rotation = Quaternion.identity;
+            shoe.transform.localScale =
+                new Vector3(ShoeWidth, ShoeHeight, ShoeDepth);
+            shoe.layer = GameLayers.NPC;
+            StripCollider(shoe);
+
+            Renderer renderer = shoe.GetComponent<Renderer>();
+            if (material != null && renderer != null)
+            {
+                renderer.material = material;
+            }
+
+            // Keep the world placement and follow the leg from here on.
+            shoe.transform.SetParent(shin.transform);
+        }
+
+        /// <summary>
+        /// Adds one mitten hand capping an arm end (VISUAL_PASS V6): a
+        /// sphere of radius MittenRadius (scale = diameter, since a
+        /// sphere primitive is 1 m across) centred on the forearm's
+        /// bottom tip, pushed MittenOutward along the body's local X
+        /// (away from the centre line) and MittenForward along +Z so it
+        /// clears the thickened thigh — +0.007 m gap at idle (see the
+        /// constants' comment for the arithmetic) while still
+        /// overlapping the forearm's bottom cap. Same visual-only
+        /// rules as AddShoe: no collider, no Rigidbody, parented to
+        /// the forearm so it rides the arm through ragdoll.
+        /// </summary>
+        private static void AddMitten(GameObject npcRoot, Rigidbody forearm,
+            string mittenName, Material material)
+        {
+            // The arm's bottom tip in world space (see AddShoe).
+            Vector3 centre = forearm.transform.TransformPoint(new Vector3(0f, -1f, 0f));
+            // Outward = away from the body's centre line (the forearm's
+            // local x sign: -1 left, +1 right), forward = the NPC's +Z,
+            // both in the root's frame via TransformDirection.
+            float sideSign = Mathf.Sign(forearm.transform.localPosition.x);
+            centre += npcRoot.transform.TransformDirection(
+                new Vector3(sideSign, 0f, 0f)) * MittenOutward;
+            centre += npcRoot.transform.TransformDirection(Vector3.forward)
+                * MittenForward;
+
+            GameObject mitten = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            mitten.name = mittenName;
+            mitten.transform.position = centre;
+            mitten.transform.rotation = Quaternion.identity;
+            mitten.transform.localScale = Vector3.one * (MittenRadius * 2f);
+            mitten.layer = GameLayers.NPC;
+            StripCollider(mitten);
+
+            Renderer renderer = mitten.GetComponent<Renderer>();
+            if (material != null && renderer != null)
+            {
+                renderer.material = material;
+            }
+
+            mitten.transform.SetParent(forearm.transform);
+        }
+
+        /// <summary>
+        /// Destroys the collider a primitive ships with so the part stays
+        /// visual only (the NpcLook.AddPart pattern): it never joins
+        /// AddLimbs' collider ignore pass and never blocks the limbs or
+        /// the floor. DestroyImmediate removes it the same frame.
+        /// </summary>
+        private static void StripCollider(GameObject part)
+        {
+            Collider collider = part.GetComponent<Collider>();
+            if (collider != null)
+            {
+                Object.DestroyImmediate(collider);
+            }
         }
     }
 }

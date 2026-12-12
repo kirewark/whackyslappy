@@ -104,6 +104,18 @@ namespace WhackySlappy.Core
             private bool m_staged;
             private int m_waitFrames;
 
+            // Slap-shot framing: the player camera's fov is widened to 92 at
+            // shot start and the saved value restored on every exit path.
+            private Camera m_playerCam;
+            private float m_savedFov;
+            private bool m_fovSaved;
+
+            // Getup shot: the fixed camera rides the knocked NPC at a fixed
+            // world offset (stored at staging), so the NPC stays in frame
+            // after the +Z impulse slides it along the floor.
+            private Camera m_fixedCam;
+            private Vector3 m_getupCamOffset;
+
             private void Update()
             {
                 if (m_staged)
@@ -163,13 +175,17 @@ namespace WhackySlappy.Core
                     Vector3 fwd = fps.transform.forward;
                     fwd.y = 0f;
                     fwd = fwd.sqrMagnitude < 0.0001f ? Vector3.forward : fwd.normalized;
-                    scenarioNpc = NpcController.Create(fps.transform.position + fwd * 1.5f, spawner);
+                    // 1.75 m keeps the NPC inside the slap reach (SlapHand
+                    // m_reach 1.95, strike end ~1.92 m) and close enough for
+                    // the fov-92 camera to frame the whole body with the burst.
+                    scenarioNpc = NpcController.Create(fps.transform.position + fwd * 1.75f, spawner);
                     // Phase 5b: aggro off while staging so the slap
                     // telemetry stays comparable; RunProtocol's sampling
                     // loop re-arms it 2.5 s into the shot.
                     scenarioNpc.AggroEnabled = false;
                     // The Main Camera stays: it rides the now-motionless
-                    // player rig (input is off) and already faces the NPC.
+                    // player rig (input is off). RunProtocol widens its fov
+                    // to 92 and aims it at the NPC chest at shot start.
                 }
                 else // getup
                 {
@@ -178,9 +194,16 @@ namespace WhackySlappy.Core
                     // Phase 5b: aggro off for this shot's NPC and never
                     // re-armed, so getup telemetry stays as before.
                     scenarioNpc.AggroEnabled = false;
-                    Vector3 focus = scenarioNpc.transform.position + Vector3.up * 0.9f;
-                    Vector3 camPos = scenarioNpc.transform.position + Vector3.right * 4f + Vector3.up * 0.9f;
-                    SetFixedCamera(camPos, Quaternion.LookRotation(focus - camPos));
+                    // Closer side-on framing (was right * 4, up * 0.9): the
+                    // NPC + up * 1.2 eye point at 2.6 m to the side keeps the
+                    // whole body and its feet in frame after the knockdown.
+                    // The camera rides the NPC at this fixed offset for the
+                    // whole sampling loop (the 14 N impulse slides the NPC
+                    // along +Z and a plain staged camera fell behind).
+                    Vector3 focus = scenarioNpc.transform.position + Vector3.up * 0.8f;
+                    Vector3 camPos = scenarioNpc.transform.position + Vector3.right * 2.6f + Vector3.up * 1.2f;
+                    m_getupCamOffset = camPos - scenarioNpc.transform.position;
+                    m_fixedCam = SetFixedCamera(camPos, Quaternion.LookRotation(focus - camPos));
                 }
 
                 StartCoroutine(RunProtocol(hand, scenarioNpc));
@@ -190,9 +213,10 @@ namespace WhackySlappy.Core
             /// Parks the player camera (its AudioListener component stays
             /// enabled on the same GameObject) and renders through a fresh
             /// fixed camera with a higher depth. No materials are created
-            /// here, so DefaultLitMaterial is not needed.
+            /// here, so DefaultLitMaterial is not needed. Returns the fixed
+            /// camera so the getup shot can ride it.
             /// </summary>
-            private static void SetFixedCamera(Vector3 position, Quaternion rotation)
+            private static Camera SetFixedCamera(Vector3 position, Quaternion rotation)
             {
                 Camera playerCam = Camera.main != null
                     ? Camera.main
@@ -204,6 +228,7 @@ namespace WhackySlappy.Core
                 Camera cam = camGo.AddComponent<Camera>();
                 cam.depth = 100f;
                 camGo.transform.SetPositionAndRotation(position, rotation);
+                return cam;
             }
 
             /// <summary>
@@ -230,6 +255,22 @@ namespace WhackySlappy.Core
                 yield return null;
 
                 Debug.Log("[shot] start {\"name\":\"" + m_shot + "\"}");
+
+                if (m_shot == "slap" && scenarioNpc != null)
+                {
+                    // Widen the player camera's fov to 92 so the full 1.7 m
+                    // NPC body and the impact burst fit the frame; the saved
+                    // value is restored on shot done and on disable/destroy.
+                    Camera cam = Camera.main;
+                    if (cam != null)
+                    {
+                        m_playerCam = cam;
+                        m_savedFov = cam.fieldOfView;
+                        m_fovSaved = true;
+                        cam.fieldOfView = 92f;
+                        AimAtNpcChest(cam, scenarioNpc);
+                    }
+                }
 
                 if (m_shot == "slap" && hand != null)
                 {
@@ -260,12 +301,79 @@ namespace WhackySlappy.Core
                     if (m_shot == "slap" && scenarioNpc != null && i == 10)
                         scenarioNpc.AggroEnabled = true;
 
+                    // Slap shot: keep the flying NPC in frame by re-aiming
+                    // the player camera at its chest before every sample; a
+                    // destroyed or missing NPC keeps the last rotation.
+                    if (m_shot == "slap")
+                        AimAtNpcChest(m_playerCam, scenarioNpc);
+
+                    // Getup shot: the fixed camera rides the knocked NPC at
+                    // the staging offset (the 14 N impulse slides the NPC
+                    // along +Z and a plain staged camera fell behind); a
+                    // destroyed camera or NPC keeps the last transform.
+                    if (m_shot == "getup")
+                        FollowGetupCamera(scenarioNpc);
+
                     yield return new WaitForSecondsRealtime(kSampleInterval);
                     Debug.Log("[shot] state " + BuildStateJson());
                 }
 
+                RestorePlayerFov();
                 Debug.Log("[shot] done");
                 Destroy(gameObject);
+            }
+
+            /// <summary>
+            /// Aims the slap shot's player camera at the scenario NPC's chest
+            /// (position + up * 0.9). A null camera or NPC keeps the last
+            /// rotation, so a destroyed NPC never breaks the sampling loop.
+            /// </summary>
+            private static void AimAtNpcChest(Camera cam, NpcController npc)
+            {
+                if (cam == null || npc == null)
+                    return;
+                Vector3 chest = npc.transform.position + Vector3.up * 0.9f;
+                cam.transform.rotation = Quaternion.LookRotation(chest - cam.transform.position);
+            }
+
+            /// <summary>
+            /// Moves the getup shot's fixed camera to scenarioNpc.position +
+            /// the staging offset and re-aims it at the NPC's eye point
+            /// (position + up * 0.8). A destroyed camera or NPC keeps the
+            /// last transform, so a destroyed NPC never breaks the loop.
+            /// </summary>
+            private void FollowGetupCamera(NpcController npc)
+            {
+                if (m_fixedCam == null || npc == null)
+                    return;
+                Vector3 camPos = npc.transform.position + m_getupCamOffset;
+                m_fixedCam.transform.position = camPos;
+                m_fixedCam.transform.rotation =
+                    Quaternion.LookRotation((npc.transform.position + Vector3.up * 0.8f) - camPos);
+            }
+
+            /// <summary>
+            /// Puts the saved field of view back on the slap shot's player
+            /// camera. Safe to call more than once; no-op when nothing was
+            /// saved. Called on shot done, OnDisable and OnDestroy.
+            /// </summary>
+            private void RestorePlayerFov()
+            {
+                if (!m_fovSaved)
+                    return;
+                m_fovSaved = false;
+                if (m_playerCam != null)
+                    m_playerCam.fieldOfView = m_savedFov;
+            }
+
+            private void OnDisable()
+            {
+                RestorePlayerFov();
+            }
+
+            private void OnDestroy()
+            {
+                RestorePlayerFov();
             }
 
             private string BuildStateJson()

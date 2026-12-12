@@ -4,10 +4,12 @@ using WhackySlappy.Core;
 namespace WhackySlappy.NPC
 {
     /// <summary>
-    /// Silly reactive cartoon face for the NPC head: white eyes with pupils,
-    /// brow bars, a mouth and a tongue. Expressions (Idle, Angry, Recover, Hurt, Hit, Dizzy, Dead)
-    /// are made by lerping face-part transforms toward per-expression targets.
-    /// Built once by Build(); the head itself is never rescaled.
+    /// Silly reactive cartoon face for the NPC head: bulging googly eyes
+    /// with dark pupils, tilted brow bars, a five-cube parabolic grin,
+    /// blush cheeks and a tongue. Expressions (Idle, Angry, Recover, Hurt,
+    /// Hit, Dizzy, Dead) are made by lerping face-part transforms toward
+    /// per-expression targets. Built once by Build(); the head itself is
+    /// never rescaled.
     /// </summary>
     public class NpcFace : MonoBehaviour
     {
@@ -29,19 +31,66 @@ namespace WhackySlappy.NPC
         private bool m_ready;
 
         // Base geometry in Face local space (unit scale, front is +Z).
-        private static readonly Vector3 LeftEyePos = new Vector3(-0.1f, 0.06f, 0.25f);
-        private static readonly Vector3 RightEyePos = new Vector3(0.1f, 0.06f, 0.25f);
-        private static readonly Vector3 EyeBaseScale = new Vector3(0.16f, 0.16f, 0.16f);
-        // Right eye is a bit fatter for silliness.
-        private static readonly Vector3 RightEyeBaseScale = new Vector3(0.2f, 0.16f, 0.16f);
-        private static readonly Vector3 PupilBaseScale = new Vector3(0.07f, 0.07f, 0.07f);
-        private static readonly Vector3 LeftBrowPos = new Vector3(-0.1f, 0.17f, 0.26f);
-        private static readonly Vector3 RightBrowPos = new Vector3(0.1f, 0.17f, 0.26f);
-        private static readonly Vector3 BrowBaseScale = new Vector3(0.14f, 0.03f, 0.03f);
-        private static readonly Vector3 MouthPos = new Vector3(0f, -0.08f, 0.28f);
-        private static readonly Vector3 MouthBaseScale = new Vector3(0.14f, 0.04f, 0.03f);
+        // NpcController.Create reparents the Face onto the head and
+        // divides out the head's 0.6 scale, so 1 Face unit is 1 world
+        // metre and the head is a radius-0.3 sphere centred on the Face
+        // origin; parts pushed onto the surface use SurfaceZ(x, y).
+        private const float HeadRadius = 0.3f;
+
+        // Eyes: big white googly spheres of radius 0.085 (scale 0.17),
+        // centres pushed onto the head sphere surface at x +-0.085,
+        // y +0.09 so they bulge halfway out of the face.
+        private const float EyeX = 0.085f;
+        private const float EyeY = 0.09f;
+        private static readonly Vector3 EyeBaseScale = new Vector3(0.17f, 0.17f, 0.17f);
+        private static readonly float EyeZ = SurfaceZ(EyeX, EyeY);
+        private static readonly Vector3 LeftEyePos = new Vector3(-EyeX, EyeY, EyeZ);
+        private static readonly Vector3 RightEyePos = new Vector3(EyeX, EyeY, EyeZ);
+
+        // Pupils: dark spheres of radius 0.045 (scale 0.09) sitting
+        // PupilOffset in front of each sclera centre along the face
+        // normal. The head sphere is centred on the Face origin, so the
+        // normal at a surface point IS its normalised position.
+        private const float PupilOffset = 0.055f;
+        private static readonly Vector3 PupilBaseScale = new Vector3(0.09f, 0.09f, 0.09f);
+        private static readonly Vector3 LeftEyeNormal = LeftEyePos / HeadRadius;
+        private static readonly Vector3 RightEyeNormal = RightEyePos / HeadRadius;
+        private static readonly Vector3 LeftPupilPos = LeftEyePos + LeftEyeNormal * PupilOffset;
+        private static readonly Vector3 RightPupilPos = RightEyePos + RightEyeNormal * PupilOffset;
+
+        // Brows: dark bars above the eyes, rolled +-BrowTiltDeg at idle
+        // so the inner ends lift for the surprised, silly read.
+        private static readonly Vector3 LeftBrowPos = new Vector3(-EyeX, 0.19f, 0.26f);
+        private static readonly Vector3 RightBrowPos = new Vector3(EyeX, 0.19f, 0.26f);
+        private static readonly Vector3 BrowBaseScale = new Vector3(0.16f, 0.04f, 0.03f);
+        private const float BrowTiltDeg = 12f;
+        private static readonly Quaternion LeftBrowIdleRot = Quaternion.Euler(0f, 0f, BrowTiltDeg);
+        private static readonly Quaternion RightBrowIdleRot = Quaternion.Euler(0f, 0f, -BrowTiltDeg);
+
+        // Mouth: five small dark cubes on a parabola (centres span x
+        // -0.06..+0.06, the ends lifted GrinEndLift over the middle, so
+        // the whole grin stands ~0.05 tall), merged into ONE mesh by
+        // BuildGrin. The merged GameObject sits at GrinCentre with unit
+        // scale; MouthBaseScale stays the expression multiplier base.
+        private const int GrinCubeCount = 5;
+        private const float GrinHalfWidth = 0.06f;
+        private const float GrinEndLift = 0.03f;
+        private const float GrinBaseY = -0.08f;
+        private static readonly Vector3 GrinCubeScale = new Vector3(0.038f, 0.02f, 0.03f);
+        private static readonly Vector3 GrinCentre =
+            new Vector3(0f, GrinBaseY, SurfaceZ(0f, GrinBaseY));
+        private static readonly Vector3 MouthBaseScale = Vector3.one;
+
+        // Cheeks: pale warm blush spheres of radius 0.03 (scale 0.06)
+        // pushed onto the sphere surface below the eyes.
+        private static readonly Vector3 LeftCheekPos =
+            new Vector3(-0.11f, -0.02f, SurfaceZ(0.11f, -0.02f));
+        private static readonly Vector3 RightCheekPos =
+            new Vector3(0.11f, -0.02f, SurfaceZ(0.11f, -0.02f));
+        private static readonly Vector3 CheekBaseScale = new Vector3(0.06f, 0.06f, 0.06f);
+        private static readonly Color CheekColor = new Color(1.00f, 0.72f, 0.72f);
+
         private static readonly Vector3 TonguePos = new Vector3(0f, -0.095f, 0.3f);
-        private const float PupilZ = 0.07f;    // Pupil centre sits on the eye surface.
         private const float OrbitR = 0.045f;   // Dizzy pupil orbit radius around eye centre.
         private const float CrossShift = 0.035f; // Hit pupils slide toward the nose.
 
@@ -85,32 +134,42 @@ namespace WhackySlappy.NPC
 
             int layer = head.gameObject.layer;
 
-            // Eyes: big white spheres.
+            // Eyes: big white googly spheres, centres pushed onto the
+            // head sphere surface so they bulge out of the face.
             face.m_leftEye = MakePart("EyeL", PrimitiveType.Sphere, faceGO.transform,
                 LeftEyePos, EyeBaseScale, baseMaterial, Color.white, layer).transform;
             face.m_rightEye = MakePart("EyeR", PrimitiveType.Sphere, faceGO.transform,
-                RightEyePos, RightEyeBaseScale, baseMaterial, Color.white, layer).transform;
+                RightEyePos, EyeBaseScale, baseMaterial, Color.white, layer).transform;
 
-            // Pupils: black spheres sitting on the eye surface (z + 0.07).
+            // Pupils: dark spheres sitting PupilOffset in front of each
+            // sclera centre along the face normal.
             face.m_leftPupil = MakePart("PupilL", PrimitiveType.Sphere, faceGO.transform,
-                LeftEyePos + new Vector3(0f, 0f, PupilZ), PupilBaseScale,
+                LeftPupilPos, PupilBaseScale,
                 baseMaterial, new Color(0.05f, 0.05f, 0.05f), layer).transform;
             face.m_rightPupil = MakePart("PupilR", PrimitiveType.Sphere, faceGO.transform,
-                RightEyePos + new Vector3(0f, 0f, PupilZ), PupilBaseScale,
+                RightPupilPos, PupilBaseScale,
                 baseMaterial, new Color(0.05f, 0.05f, 0.05f), layer).transform;
 
-            // Brows: thick dark bars above the eyes.
+            // Brows: thick dark bars above the eyes, rolled +-12 degrees
+            // at idle so the inner ends lift (surprised and silly).
             face.m_leftBrow = MakePart("BrowL", PrimitiveType.Cube, faceGO.transform,
                 LeftBrowPos, BrowBaseScale, baseMaterial,
                 new Color(0.15f, 0.12f, 0.1f), layer).transform;
             face.m_rightBrow = MakePart("BrowR", PrimitiveType.Cube, faceGO.transform,
                 RightBrowPos, BrowBaseScale, baseMaterial,
                 new Color(0.15f, 0.12f, 0.1f), layer).transform;
+            face.m_leftBrow.localRotation = LeftBrowIdleRot;
+            face.m_rightBrow.localRotation = RightBrowIdleRot;
 
-            // Mouth: flattened cube.
-            face.m_mouth = MakePart("Mouth", PrimitiveType.Cube, faceGO.transform,
-                MouthPos, MouthBaseScale, baseMaterial,
-                new Color(0.45f, 0.1f, 0.1f), layer).transform;
+            // Cheeks: pale warm blush spheres below the eyes.
+            MakePart("CheekL", PrimitiveType.Sphere, faceGO.transform,
+                LeftCheekPos, CheekBaseScale, baseMaterial, CheekColor, layer);
+            MakePart("CheekR", PrimitiveType.Sphere, faceGO.transform,
+                RightCheekPos, CheekBaseScale, baseMaterial, CheekColor, layer);
+
+            // Mouth: five dark cubes on a parabola, merged into one mesh
+            // (one extra GameObject never exists; see BuildGrin).
+            face.m_mouth = BuildGrin(faceGO.transform, baseMaterial, layer);
 
             // Tongue: small red sphere, hidden until Hit or Dizzy.
             face.m_tongue = MakePart("Tongue", PrimitiveType.Sphere, faceGO.transform,
@@ -168,6 +227,77 @@ namespace WhackySlappy.NPC
             }
 
             return part;
+        }
+
+        /// <summary>
+        /// Front z of the head sphere (radius HeadRadius, centred on the
+        /// Face origin) at a given x/y — where a part's centre sits when
+        /// it is pushed onto the surface. Returns 0 past the sphere edge.
+        /// </summary>
+        private static float SurfaceZ(float x, float y)
+        {
+            float r2 = HeadRadius * HeadRadius - x * x - y * y;
+            return r2 > 0f ? Mathf.Sqrt(r2) : 0f;
+        }
+
+        /// <summary>
+        /// Builds the grin as ONE merged mesh (the SkyDressing cloud
+        /// pattern): five dark cubes on a parabola across the face, each
+        /// pushed onto the head sphere surface, combined with
+        /// CombineMeshes and the template cube destroyed again, so the
+        /// mouth still costs one GameObject and one draw call. The merged
+        /// GO sits at GrinCentre with unit scale, so the expression code
+        /// scales the whole grin like the old single cube.
+        /// </summary>
+        private static Transform BuildGrin(Transform faceGO, Material baseMaterial, int layer)
+        {
+            // One cube template supplies the mesh for all five instances.
+            var template = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Mesh cubeMesh = template.GetComponent<MeshFilter>().sharedMesh;
+
+            var instances = new CombineInstance[GrinCubeCount];
+            for (int i = 0; i < GrinCubeCount; i++)
+            {
+                // t runs -1..+1 across the grin; the parabola lifts the
+                // ends GrinEndLift over the middle cube.
+                float t = -1f + 2f * i / (GrinCubeCount - 1);
+                float x = t * GrinHalfWidth;
+                float y = GrinBaseY + GrinEndLift * t * t;
+                instances[i] = new CombineInstance
+                {
+                    mesh = cubeMesh,
+                    transform = Matrix4x4.TRS(
+                        new Vector3(x, y, SurfaceZ(x, y)) - GrinCentre,
+                        Quaternion.identity,
+                        GrinCubeScale)
+                };
+            }
+
+            Mesh grin = new Mesh { name = "NpcFace_Grin" };
+            grin.CombineMeshes(instances, true, false);
+            grin.RecalculateBounds();
+            DestroyImmediate(template);
+
+            var mouth = new GameObject("Mouth");
+            mouth.transform.SetParent(faceGO, false);
+            mouth.transform.localPosition = GrinCentre;
+            mouth.transform.localScale = Vector3.one;
+            mouth.layer = layer;
+            mouth.AddComponent<MeshFilter>().sharedMesh = grin;
+
+            // Same material contract as MakePart: clone the head material
+            // the caller passes, or fall back to a DefaultLitMaterial.
+            var renderer = mouth.AddComponent<MeshRenderer>();
+            var mat = baseMaterial != null
+                ? new Material(baseMaterial)
+                : DefaultLitMaterial.Create();
+            if (mat != null)
+            {
+                mat.color = new Color(0.28f, 0.09f, 0.09f);
+                renderer.material = mat;
+            }
+
+            return mouth.transform;
         }
 
         private void InitTargets()
@@ -269,15 +399,16 @@ namespace WhackySlappy.NPC
         private void SetIdleTargets(float blinkY)
         {
             m_leftEyeScaleT = new Vector3(EyeBaseScale.x, EyeBaseScale.y * blinkY, EyeBaseScale.z);
-            m_rightEyeScaleT = new Vector3(RightEyeBaseScale.x, RightEyeBaseScale.y * blinkY, RightEyeBaseScale.z);
-            m_leftPupilPosT = LeftEyePos + new Vector3(0f, 0f, PupilZ);
-            m_rightPupilPosT = RightEyePos + new Vector3(0f, 0f, PupilZ);
+            m_rightEyeScaleT = new Vector3(EyeBaseScale.x, EyeBaseScale.y * blinkY, EyeBaseScale.z);
+            m_leftPupilPosT = LeftPupilPos;
+            m_rightPupilPosT = RightPupilPos;
             m_leftPupilScaleT = PupilBaseScale;
             m_rightPupilScaleT = PupilBaseScale;
             m_leftBrowPosT = LeftBrowPos;
             m_rightBrowPosT = RightBrowPos;
-            m_leftBrowRotT = Quaternion.identity;
-            m_rightBrowRotT = Quaternion.identity;
+            // Idle keeps the +-12 degree brow tilt.
+            m_leftBrowRotT = LeftBrowIdleRot;
+            m_rightBrowRotT = RightBrowIdleRot;
             m_mouthScaleT = MouthBaseScale;
         }
 
@@ -285,11 +416,13 @@ namespace WhackySlappy.NPC
         {
             // Eyes pop big; pupils shrink and go cross-eyed.
             m_leftEyeScaleT = EyeBaseScale * 1.6f;
-            m_rightEyeScaleT = RightEyeBaseScale * 1.6f;
-            // With the eye at x1.6 its surface sits further out, so the pupils
-            // ride out to z 0.11 to stay visible.
-            m_leftPupilPosT = LeftEyePos + new Vector3(CrossShift, 0f, 0.11f);
-            m_rightPupilPosT = RightEyePos + new Vector3(-CrossShift, 0f, 0.11f);
+            m_rightEyeScaleT = EyeBaseScale * 1.6f;
+            // The eye is x1.6, so its surface sits further out; the pupils
+            // ride out along the face normal to stay in front of it.
+            m_leftPupilPosT = LeftEyePos + LeftEyeNormal * 0.13f
+                + new Vector3(CrossShift, 0f, 0f);
+            m_rightPupilPosT = RightEyePos + RightEyeNormal * 0.13f
+                - new Vector3(CrossShift, 0f, 0f);
             m_leftPupilScaleT = PupilBaseScale * 0.5f;
             m_rightPupilScaleT = PupilBaseScale * 0.5f;
             // Brows raised and angled (inner ends down, like a dazed glare).
@@ -306,20 +439,20 @@ namespace WhackySlappy.NPC
 
         private void SetDizzyTargets()
         {
-            // Pupils orbit the eye centres.
+            // Pupils orbit their idle positions.
             float x = Mathf.Cos(m_dizzyAngle) * OrbitR;
             float y = Mathf.Sin(m_dizzyAngle) * OrbitR;
-            m_leftPupilPosT = LeftEyePos + new Vector3(x, y, PupilZ);
-            m_rightPupilPosT = RightEyePos + new Vector3(x, y, PupilZ);
+            m_leftPupilPosT = LeftPupilPos + new Vector3(x, y, 0f);
+            m_rightPupilPosT = RightPupilPos + new Vector3(x, y, 0f);
             m_leftPupilScaleT = PupilBaseScale;
             m_rightPupilScaleT = PupilBaseScale;
             m_leftEyeScaleT = EyeBaseScale;
-            m_rightEyeScaleT = RightEyeBaseScale;
-            // Brows flat, mouth wobbles via y-scale oscillation.
+            m_rightEyeScaleT = EyeBaseScale;
+            // Brows keep the idle tilt, mouth wobbles via y-scale.
             m_leftBrowPosT = LeftBrowPos;
             m_rightBrowPosT = RightBrowPos;
-            m_leftBrowRotT = Quaternion.identity;
-            m_rightBrowRotT = Quaternion.identity;
+            m_leftBrowRotT = LeftBrowIdleRot;
+            m_rightBrowRotT = RightBrowIdleRot;
             m_mouthScaleT = new Vector3(
                 MouthBaseScale.x * 1.2f,
                 MouthBaseScale.y * (1.4f + 0.8f * Mathf.Sin(m_dizzyAngle * 1.3f)),
@@ -330,9 +463,9 @@ namespace WhackySlappy.NPC
         {
             // Groggy and a bit sad: normal eyes, sad brows, small mouth.
             m_leftEyeScaleT = EyeBaseScale;
-            m_rightEyeScaleT = RightEyeBaseScale;
-            m_leftPupilPosT = LeftEyePos + new Vector3(0f, 0f, PupilZ);
-            m_rightPupilPosT = RightEyePos + new Vector3(0f, 0f, PupilZ);
+            m_rightEyeScaleT = EyeBaseScale;
+            m_leftPupilPosT = LeftPupilPos;
+            m_rightPupilPosT = RightPupilPos;
             m_leftPupilScaleT = PupilBaseScale;
             m_rightPupilScaleT = PupilBaseScale;
             // Inner brow ends lift for a sad look.
