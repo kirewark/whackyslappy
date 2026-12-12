@@ -171,8 +171,10 @@ namespace WhackySlappy.Tests.EditMode
         {
             m_brain.SquadId = RegisterId(91005);
             Vector3 self = Vector3.zero;
+            // 10 m: aggroed, and far enough from the slot to stay in
+            // Approach. The neighbour sits 0.5 m away on +x.
             NpcBrainInput input = MakeInput(
-                self, new Vector3(0f, 0f, 20f),
+                self, new Vector3(0f, 0f, 10f),
                 neighbours: new List<Vector3> { new Vector3(0.5f, 0f, 0f) });
 
             for (int i = 0; i < 30; i++)
