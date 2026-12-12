@@ -1062,7 +1062,7 @@ namespace WhackySlappy.NPC
                         break;
                 }
                 if (word != null)
-                    VoxelText.Spawn(word, hit.Point + Vector3.up * 0.35f, wordColor, 0.42f, null);
+                    VoxelText.Spawn(word, hit.Point + Vector3.up * 0.75f, wordColor, 0.20f, null);
 
                 // Scoring: fired before health so the hit is always
                 // counted, even when this same slap lands the kill.
