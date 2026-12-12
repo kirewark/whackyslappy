@@ -59,12 +59,26 @@ namespace WhackySlappy.Core
         private const float TreeCanopyMaxHalf = 1.75f;
         private const float TrunkH = 2.2f;
 
+        // Procedural surface detail (ProceduralTextures): texture repeats
+        // per metre of trunk / foliage surface. Only a handful of bark
+        // seeds cycle: CombineInto buckets chunks by (colour, texture), so
+        // every extra distinct texture adds a draw call (+2 budget total).
+        private const float BarkRepeatsPerMetre = 1.5f;
+        private const float CanopyRepeatsPerMetre = 2f;
+        private const int BarkVariantCount = 3;
+
+        // Trunk: circumference pi * 0.5 m (radius 0.25), height TrunkH.
+        private static readonly Vector2 BarkTiling = new Vector2(
+            Mathf.PI * 0.5f * BarkRepeatsPerMetre,
+            TrunkH * BarkRepeatsPerMetre);
+        // Canopy: representative 2.5 m puff (middle of the 1.8-3.2 m widest
+        // range). Sphere UVs span the full circumference in u, half in v.
+        private static readonly Vector2 CanopyTiling = new Vector2(
+            Mathf.PI * 2.5f * CanopyRepeatsPerMetre,
+            Mathf.PI * 2.5f);
+
         private static readonly Color FenceDark = new Color(0.40f, 0.25f, 0.14f);
         private static readonly Color FenceLight = new Color(0.55f, 0.38f, 0.22f);
-        private static readonly Color TrunkBrown = new Color(0.42f, 0.28f, 0.16f);
-        private static readonly Color LeafLight = new Color(0.45f, 0.72f, 0.32f);
-        private static readonly Color LeafMid = new Color(0.36f, 0.64f, 0.28f);
-        private static readonly Color LeafDark = new Color(0.28f, 0.56f, 0.26f);
         private static readonly Color StemGreen = new Color(0.28f, 0.50f, 0.22f);
         private static readonly Color PetalRed = new Color(0.90f, 0.25f, 0.25f);
         private static readonly Color PetalYellow = new Color(0.95f, 0.80f, 0.25f);
@@ -183,9 +197,11 @@ namespace WhackySlappy.Core
 
         /// <summary>
         /// TreeCount trees: cylinder trunk (radius 0.25, height 2.2 m)
-        /// plus 2-3 stacked sphere puffs (bright greens, widest 1.8-3.2 m).
-        /// CapsuleCollider on the trunk only, layer Environment.
-        /// spots accumulates accepted centres.
+        /// plus 2-3 stacked sphere puffs (procedural canopy greens,
+        /// widest 1.8-3.2 m). The trunk carries a procedural bark texture
+        /// (seed cycles over a few variants); tiling lives on the
+        /// materials. CapsuleCollider on the trunk only, layer
+        /// Environment. spots accumulates accepted centres.
         /// </summary>
         private static void BuildTrees(Transform parent, System.Random rng, List<Vector3> spots)
         {
@@ -193,7 +209,6 @@ namespace WhackySlappy.Core
             // the fence line.
             float limit = GameBootstrap.FloorHalf - FenceInset
                 - TreeFenceClear - TreeCanopyMaxHalf;
-            Color[] greens = { LeafLight, LeafMid, LeafDark };
 
             for (int i = 0; i < TreeCount; i++)
             {
@@ -209,7 +224,11 @@ namespace WhackySlappy.Core
                 // Cylinder primitive: radius 0.5, height 2 -> halve scales.
                 trunk.transform.localScale = new Vector3(0.5f, TrunkH * 0.5f, 0.5f);
                 trunk.layer = GameLayers.Environment;
-                Tint(trunk, TrunkBrown);
+                // Bark texture carries the brown; the white tint keeps
+                // nothing double-multiplying. The seed cycles through a few
+                // variants so not every trunk shows the identical stripe.
+                Tint(trunk, Color.white,
+                    ProceduralTextures.Bark(i % BarkVariantCount), BarkTiling);
                 var capsule = trunk.AddComponent<CapsuleCollider>();
                 capsule.radius = 0.5f;  // world radius after 0.5 trunk scale
                 capsule.height = 2.2f;  // world height after 1.1 trunk scale
@@ -243,7 +262,11 @@ namespace WhackySlappy.Core
                     // Colliders only on trunks: a canopy collider at head
                     // height would block the player away from the trunk.
                     RemoveCollider(leaf);
-                    Tint(leaf, greens[p % 3]);
+                    // Canopy texture per green tone (seed = tone index), so
+                    // the merged chunks stay one draw call per tone. The
+                    // white tint lets the texture carry the greens.
+                    Tint(leaf, Color.white,
+                        ProceduralTextures.Canopy(p % 3), CanopyTiling);
                 }
             }
         }
@@ -412,6 +435,17 @@ namespace WhackySlappy.Core
 
         private static void Tint(GameObject go, Color color)
         {
+            Tint(go, color, null, Vector2.zero);
+        }
+
+        /// <summary>
+        /// Tints a primitive and optionally gives it a procedural pattern.
+        /// Tiling lives on the material's mainTextureScale, never baked
+        /// into the mesh UVs.
+        /// </summary>
+        private static void Tint(GameObject go, Color color, Texture texture,
+            Vector2 tiling)
+        {
             Renderer renderer = go.GetComponent<Renderer>();
             if (renderer == null)
                 return;
@@ -420,6 +454,11 @@ namespace WhackySlappy.Core
             if (mat == null)
                 return;
             mat.color = color;
+            if (texture != null)
+            {
+                mat.mainTexture = texture;
+                mat.mainTextureScale = tiling;
+            }
             renderer.material = mat;
         }
     }
