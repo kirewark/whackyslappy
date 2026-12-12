@@ -93,6 +93,10 @@ namespace WhackySlappy.Core
 
         private static bool ShouldShow()
         {
+            // The victory card owns the screen while it is up: never stack
+            // the pause plaque on top of it (the win card restarts with R).
+            if (WinState.CardVisible)
+                return false;
 #if UNITY_WEBGL && !UNITY_EDITOR
             if (PhotoMode.Active)
                 return false;

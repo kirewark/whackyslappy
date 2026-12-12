@@ -61,6 +61,13 @@ namespace WhackySlappy.Core
         private string m_killsText = "";
         private int m_shownScore = -1;
         private int m_shownKills = -1;
+
+        // Win progress ("/ target" suffix on the SLAPPED row). WinState is
+        // added by the bootstrap; it is found once on the first OnGUI and
+        // cached. A null win state just shows the plain kill count.
+        private WinState m_winState;
+        private bool m_winStateSearched;
+        private int m_shownTarget = -1;
         private int m_shownCombo = -1;
         private bool m_shownComboActive;
 
@@ -103,10 +110,11 @@ namespace WhackySlappy.Core
 
         private void OnGUI()
         {
-            // The pause card covers the screen: never draw the plaque on
-            // top of it. CardVisible is set by PauseOverlay.Update every
-            // frame. Disabling this component hides the whole HUD too.
-            if (PauseOverlay.CardVisible)
+            // The pause or victory card covers the screen: never draw the
+            // plaque on top of it. Both CardVisible flags are set by their
+            // components' Update every frame. Disabling this component
+            // hides the whole HUD too.
+            if (PauseOverlay.CardVisible || WinState.CardVisible)
                 return;
 
             if (m_scoreStyle == null)
@@ -129,10 +137,22 @@ namespace WhackySlappy.Core
                 m_scoreText = m_shownScore.ToString();
                 m_punch = kPunchTime;
             }
-            if (Keeper.Kills != m_shownKills)
+            // The win target comes from WinState; find it once (never per
+            // frame) so the SLAPPED row can show "kills / target".
+            if (!m_winStateSearched)
+            {
+                m_winStateSearched = true;
+                m_winState = FindAnyObjectByType<WinState>();
+            }
+
+            int target = m_winState != null ? m_winState.KillTarget : 0;
+            if (Keeper.Kills != m_shownKills || target != m_shownTarget)
             {
                 m_shownKills = Keeper.Kills;
-                m_killsText = "SLAPPED  " + m_shownKills;
+                m_shownTarget = target;
+                m_killsText = target > 0
+                    ? "SLAPPED  " + m_shownKills + " / " + target
+                    : "SLAPPED  " + m_shownKills;
             }
 
             bool comboActive = Keeper.Combo > 1 && Keeper.ComboActive(Time.time);

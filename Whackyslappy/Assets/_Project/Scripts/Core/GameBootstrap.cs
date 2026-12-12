@@ -281,6 +281,8 @@ namespace WhackySlappy.Core
                 arenaRoot.AddComponent<ScoreHud>();
             if (arenaRoot.GetComponent<PauseOverlay>() == null) // click-to-play / pause screen
                 arenaRoot.AddComponent<PauseOverlay>();
+            if (arenaRoot.GetComponent<WinState>() == null) // 20-kill victory card + R restart
+                arenaRoot.AddComponent<WinState>();
 
             // WarmUp only builds the hidden ImpactBurst host and its pool;
             // it shows no burst, so the first slap never builds it mid-swing.
