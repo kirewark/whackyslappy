@@ -1035,6 +1035,35 @@ namespace WhackySlappy.NPC
                 if (m_face != null)
                     m_face.SetExpression(NpcFace.Expression.Hit, 0.8f);
 
+                // Comic hit word: spawn the tier word at the hit point in
+                // world space (parent null, so it stays put when the NPC is
+                // launched). Uses the tier already computed above (r.Tier);
+                // no second physics query. VoxelText caps live words and
+                // returns null at the cap, so ignoring the result is safe.
+                string word;
+                Color wordColor;
+                switch (r.Tier)
+                {
+                    case HitTier.Reel:
+                        word = "WHAP!";
+                        wordColor = new Color(1f, 1f, 1f);
+                        break;
+                    case HitTier.Stagger:
+                        word = "BONK!";
+                        wordColor = new Color(1f, 0.88f, 0.25f);
+                        break;
+                    case HitTier.Launch:
+                        word = "SPROING!";
+                        wordColor = new Color(1f, 0.55f, 0.15f);
+                        break;
+                    default:
+                        word = null;
+                        wordColor = Color.white;
+                        break;
+                }
+                if (word != null)
+                    VoxelText.Spawn(word, hit.Point + Vector3.up * 0.75f, wordColor, 0.20f, null);
+
                 // Scoring: fired before health so the hit is always
                 // counted, even when this same slap lands the kill.
                 AnyHit?.Invoke(this, hit.Strength, false);

@@ -5,7 +5,8 @@ namespace WhackySlappy.Core
 {
     /// <summary>
     /// Comic impact pop at an accepted slap/sweep contact: star shards
-    /// fly out of the hit point, a ring flashes, dust puffs rise.
+    /// fly out of the hit point, a ring flashes then shrinks away,
+    /// dust puffs fall below the hit point.
     /// ImpactBurst.Spawn(point, strength) is the only entry point;
     /// callers gate it, so blocked hits show nothing (NpcController
     /// calls it only after its cooldown gates).
@@ -21,9 +22,10 @@ namespace WhackySlappy.Core
     /// CreatePrimitive sphere mesh but loses its collider, so a burst
     /// can never block a slap or nudge physics.
     ///
-    /// strength picks one of three shared tier materials (white below
-    /// 0.5, yellow below 0.8, orange above): plain DefaultLit colours,
-    /// no transparency, no keywords, scale-to-zero is the only fade.
+    /// strength picks one of three tiers (white below 0.5, yellow below
+    /// 0.8, orange above): a shared plain DefaultLit material colour and
+    /// a matching size scale (TierScale). No transparency, no keywords,
+    /// scale-to-zero is the only fade.
     /// Update animates from cached Transform arrays plus a pre-sized
     /// struct array of motion data per burst, so Spawning allocates
     /// nothing, and every burst hides itself at end of life.
@@ -44,32 +46,49 @@ namespace WhackySlappy.Core
         private const float StarSpinMax = 720f;
         private const float StarEndScale = 0.02f;
 
-        private const float RingGrowTime = 0.3f;
+        // Ring timeline: grow to full size by RingGrowTime, hold until
+        // RingHoldEnd, then shrink to zero by RingShrinkEnd — a few
+        // ticks (0.05 s) before BurstLife ends, so the opaque ring never
+        // pops out of existence at full size.
+        private const float RingGrowTime = 0.16f;
+        private const float RingHoldEnd = 0.22f;
+        private const float RingShrinkEnd = 0.30f;
         // The ring mesh keeps outer radius 0.5 (diameter 1 m), so a
-        // localScale of d is a d-metre-wide ring. The star mesh's outer
-        // radius is now 0.18, so the same d gives a 0.36d-metre star.
+        // localScale of d is a d-metre-wide ring; 0.90 gives a ring of
+        // 0.45 m radius. The star mesh's outer radius is now 0.25, so
+        // the same d gives a 0.5d-metre star.
         private const float RingStartDiameter = 0.15f;
-        private const float RingFullDiameter = 0.60f;
+        private const float RingFullDiameter = 0.90f;
 
-        private const float DustRise = 0.10f;
-        private const float DustSizeMin = 0.06f;
-        private const float DustSizeMax = 0.14f;
+        // Dust falls below the hit point (dirt kicked up, not more
+        // stars); the sizes are sphere-primitive scales, so they are
+        // puff diameters in metres.
+        private const float DustFall = 0.10f;
+        private const float DustSizeMin = 0.07f;
+        private const float DustSizeMax = 0.17f;
         // Dust reaches full size after 60% of the life, then shrinks
-        // to nothing by the end (the only fade rule that exists).
+        // to nothing by the end; scale-to-zero is the only fade.
         private const float DustGrowCut = 0.6f;
 
         // Star mesh: 5 points in the XY plane, 10 outline verts.
-        private const float StarOuter = 0.18f;
-        private const float StarInner = 0.08f;
+        // Outer radius 0.25 gives a 0.50 m-wide star at scale 1, the
+        // reel-tier size; launch scales up through TierScale.
+        private const float StarOuter = 0.25f;
+        private const float StarInner = 0.11f;
         // Ring mesh: flat annulus.
         private const int RingSegments = 16;
         private const float RingOuter = 0.5f;
         private const float RingInner = 0.42f;
 
-        // Tier colours: the colour IS the tier, nothing else changes.
+        // Tier colours: white below 0.5, yellow below 0.8, orange above.
         private static readonly Color TierWhite = new Color(0.95f, 0.95f, 0.95f);
         private static readonly Color TierYellow = new Color(1.0f, 0.84f, 0.25f);
         private static readonly Color TierOrange = new Color(1.0f, 0.45f, 0.12f);
+        // Tier size scale, applied to the burst root so stars, ring and
+        // dust all rescale proportionally: reel is the base size, launch
+        // the biggest. The launch ring stays under the 1.3 m radius cap
+        // (0.90 * 1.30 = 1.17 m). Static, so no per-hit allocation.
+        private static readonly float[] TierScale = { 1.0f, 1.15f, 1.30f };
 
         // Statics leak across play sessions (rule 21), so this is
         // nulled at SubsystemRegistration; a host destroyed with the
@@ -239,12 +258,23 @@ namespace WhackySlappy.Core
                         * Quaternion.Euler(0f, 0f, motion.SpinSpeed * age);
                 }
 
-                // Ring grows fast then holds at full size for the rest
-                // of the life; hiding is the burst's SetActive(false).
+                // Ring grows to full size, holds briefly, then shrinks
+                // to nothing a few ticks before the burst is recycled:
+                // the material is opaque, so a full-size ring must never
+                // pop out of existence.
                 Transform ring = burst.Parts[RingIndex];
-                float grow = age < RingGrowTime ? age / RingGrowTime : 1f;
-                ring.localScale = Vector3.one
-                    * Mathf.Lerp(RingStartDiameter, RingFullDiameter, grow);
+                float ringScale;
+                if (age < RingGrowTime)
+                    ringScale = Mathf.Lerp(RingStartDiameter, RingFullDiameter,
+                        age / RingGrowTime);
+                else if (age < RingHoldEnd)
+                    ringScale = RingFullDiameter;
+                else if (age < RingShrinkEnd)
+                    ringScale = Mathf.Lerp(RingFullDiameter, 0f,
+                        (age - RingHoldEnd) / (RingShrinkEnd - RingHoldEnd));
+                else
+                    ringScale = 0f;
+                ring.localScale = Vector3.one * ringScale;
                 ring.rotation = m_lastCamRot;
 
                 for (int p = RingIndex + 1; p < PartsPerBurst; p++)
@@ -344,19 +374,20 @@ namespace WhackySlappy.Core
             ring.localScale = Vector3.one * RingStartDiameter;
             ring.rotation = m_lastCamRot;
 
-            // Dust rises along up plus a small random lean so the three
-            // puffs fan out instead of stacking inside each other.
+            // Dust falls below the hit point plus a small random lean
+            // so the three puffs fan out instead of stacking inside
+            // each other: dirt kicked down and out, not more stars.
             for (int p = RingIndex + 1; p < PartsPerBurst; p++)
             {
-                Vector3 dir = Vector3.up + Random.insideUnitSphere * 0.35f;
+                Vector3 dir = Vector3.down + Random.insideUnitSphere * 0.35f;
                 if (dir.sqrMagnitude < 0.0001f)
-                    dir = Vector3.up;
+                    dir = Vector3.down;
                 else
                     dir = dir.normalized;
 
                 PartMotion motion = burst.Motion[p];
                 motion.Direction = dir;
-                motion.Travel = DustRise;
+                motion.Travel = DustFall;
                 motion.SpinSpeed = 0f;
                 burst.Motion[p] = motion;
 
@@ -366,7 +397,10 @@ namespace WhackySlappy.Core
             }
 
             burst.Root.position = point;
-            burst.Root.localScale = Vector3.one;
+            // Tier size lives on the root: stars, ring and dust all
+            // rescale proportionally, and the per-part animations below
+            // stay in root space, so nothing else needs a tier factor.
+            burst.Root.localScale = Vector3.one * TierScale[tier];
             burst.Root.gameObject.SetActive(true);
             burst.Start = Time.time;
             burst.Active = true;
