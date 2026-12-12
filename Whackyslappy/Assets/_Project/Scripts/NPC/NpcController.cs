@@ -59,10 +59,15 @@ namespace WhackySlappy.NPC
         /// the NPC brakes to a standstill there and keeps facing the
         /// player. Nothing here pushes or damages the player (strikes are
         /// a later phase); chase only runs inside State.Wander.</summary>
-        [SerializeField] private float m_aggroEnterRadius = 8f;
-        [SerializeField] private float m_aggroExitRadius = 13f;
-        [SerializeField] private float m_chaseSpeed = 2.4f;
+        [SerializeField] private float m_aggroEnterRadius = 14f;
+        [SerializeField] private float m_aggroExitRadius = 19f;
+        [SerializeField] private float m_chaseSpeed = 3.3f;
         [SerializeField] private float m_attackRange = 1.6f;
+
+        /// <summary>Pass B: brain tuning (aggro radii, speeds, ring shape)
+        /// for the NpcBrain decision layer. The serialized aggro fields
+        /// above mirror its enter/exit radii and chase speed.</summary>
+        [SerializeField] private NpcBrainConfig m_brain = new();
 
         /// <summary>Chase brake lead: the chase stop decision fires at
         /// m_attackRange + clamp(horizontal speed * m_brakeLeadTime,
@@ -325,6 +330,19 @@ namespace WhackySlappy.NPC
         private float m_avoidTimer;
         private float m_avoidSign;
 
+        // Pass B: the brain decision layer (NpcBrain) plus its inputs. The
+        // squad id comes from NpcSquad.Register in OnEnable; neighbour
+        // positions are gathered into the reused buffer every chase tick
+        // (no per-tick allocations).
+        private NpcBrain m_brainAi;
+        private int m_squadId = -1;
+        private readonly List<Vector3> m_neighbourPositions = new();
+
+        // Live NPCs for squad separation: NpcSquad tracks ids only (no
+        // positions), so the controller keeps the instances. Same
+        // OnEnable/OnDisable pair as the NpcSquad registration.
+        private static readonly List<NpcController> s_liveNpcs = new();
+
         // Phase 6: pure strike timing machine (NpcStrike, no Unity deps).
         // Ticked in UpdateWander's FixedUpdate path while aggro; Reset
         // whenever the NPC is not chasing or not in State.Wander.
@@ -474,6 +492,27 @@ namespace WhackySlappy.NPC
             AnyStrikeLanded = null;
             AnyDied = null;
             AnyHit = null;
+            // Pass B: the live-NPC list must not leak across sessions.
+            s_liveNpcs.Clear();
+        }
+
+        // -------------------------------------------------------------------------
+        // Pass B: squad registration (NpcSquad) plus the live-NPC list the
+        // chase steering uses for separation positions.
+        // -------------------------------------------------------------------------
+
+        private void OnEnable()
+        {
+            m_squadId = NpcSquad.Register(gameObject.GetInstanceID());
+            if (m_brainAi != null)
+                m_brainAi.SquadId = m_squadId;
+            s_liveNpcs.Add(this);
+        }
+
+        private void OnDisable()
+        {
+            NpcSquad.Unregister(m_squadId);
+            s_liveNpcs.Remove(this);
         }
 
         // -------------------------------------------------------------------------
@@ -482,6 +521,12 @@ namespace WhackySlappy.NPC
 
         private void Awake()
         {
+            // Pass B: the brain decision layer; tuning from the serialized
+            // m_brain config (the field initializer guarantees a default).
+            if (m_brain == null)
+                m_brain = new NpcBrainConfig();
+            m_brainAi = new NpcBrain(m_brain);
+
             m_rb = GetComponent<Rigidbody>();
             // Heavier NPC (weighty hits): base 1.5 * m_npcMassScale.
             m_rb.mass = 1.5f * m_npcMassScale;
@@ -1371,6 +1416,9 @@ namespace WhackySlappy.NPC
                 // Glare, re-requested each tick: refills after timed faces lapse.
                 if (m_face != null)
                     m_face.SetExpression(NpcFace.Expression.Angry, 0f);
+                // Pass B: advance the brain decision layer before the
+                // chase steering reads its desired velocity.
+                TickNpcBrain(player, flatDistance, dt);
                 ChasePlayer(flatToPlayer, flatDistance, dt);
                 TickStrike(flatDistance, dt);
                 return;
@@ -1467,6 +1515,41 @@ namespace WhackySlappy.NPC
         }
 
         /// <summary>
+        /// Pass B: ticks the brain decision layer once per chase step.
+        /// Gathers the neighbour positions for squad separation into the
+        /// reused buffer (no per-tick allocations). NpcSquad tracks ids
+        /// only, so the positions come from the live-NPC list kept in
+        /// sync with the squad registration.
+        /// </summary>
+        private void TickNpcBrain(Transform player, float flatDistance, float dt)
+        {
+            if (m_brainAi == null)
+                return;
+
+            m_neighbourPositions.Clear();
+            for (int i = 0; i < s_liveNpcs.Count; i++)
+            {
+                NpcController other = s_liveNpcs[i];
+                if (other == null || other == this)
+                    continue;
+                m_neighbourPositions.Add(other.transform.position);
+            }
+
+            bool hasPlayer = player != null;
+            NpcBrainInput input = new NpcBrainInput(
+                transform.position,
+                transform.forward,
+                hasPlayer ? player.position : transform.position,
+                hasPlayer ? player.forward : transform.forward,
+                flatDistance,
+                hasPlayer,
+                m_isDead,
+                m_strike.Phase != NpcStrikePhase.Idle,
+                m_neighbourPositions);
+            m_brainAi.Tick(in input, dt);
+        }
+
+        /// <summary>
         /// Phase 5b chase (called only from UpdateWander while m_aggro):
         /// steer toward the player's XZ position with the shared
         /// SteerHorizontal acceleration at m_chaseSpeed, brake to a
@@ -1499,7 +1582,16 @@ namespace WhackySlappy.NPC
                 return;
             }
 
+            // Pass B: the brain decides the chase heading (approach, the
+            // encircle arc and squad separation). Its velocity is a
+            // direction here — SteerWander drives the actual m_chaseSpeed.
+            // A near-zero brain velocity (Alert, Strike, arrived at the
+            // slot) falls back to the straight-at-player line.
             Vector3 dir = flatDir;
+            Vector3 brainVelocity =
+                m_brainAi != null ? m_brainAi.DesiredVelocity : Vector3.zero;
+            if (brainVelocity.sqrMagnitude > 1e-6f)
+                dir = brainVelocity.normalized;
 
             if (m_avoidTimer > 0f)
             {
@@ -2115,6 +2207,10 @@ namespace WhackySlappy.NPC
             // Phase 5b: a recycled NPC must not inherit an aggro lock.
             m_aggro = false;
             m_avoidTimer = 0f;
+            // Pass B: the brain must not inherit an aggro lock, an Alert
+            // pause or a Dead flag either.
+            if (m_brainAi != null)
+                m_brainAi.Reset();
             // Phase 2b: a recycled NPC must not inherit a dead flag or
             // missing health or a frozen Dead face.
             m_isDead = false;
