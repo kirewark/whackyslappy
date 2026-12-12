@@ -2340,6 +2340,18 @@ namespace WhackySlappy.NPC
             }
             NpcBodyBuilder.AddLimbs(go, limbMat, body.transform);
 
+            // Cartoon shirt pattern on the torso only: white / near-white
+            // stripes, so the per-NPC shirt tint above keeps supplying the
+            // hue. Applied after the limbMat clone so limbs stay flat
+            // colour. The texture is cached and shared (ProceduralTextures),
+            // and every NPC already had its own torso material, so this
+            // adds no draw calls.
+            if (bodyMat != null)
+            {
+                bodyMat.mainTexture = ProceduralTextures.ShirtPattern();
+                bodyMat.mainTextureScale = new Vector2(2f, 1f);
+            }
+
             // Reactive cartoon face parented to the head, tinted to match
             // the head. Built after the limbs so the face's primitive
             // colliders (destroyed inside Build) never enter the limb

@@ -504,12 +504,13 @@ namespace WhackySlappy.Core
 
         /// <summary>
         /// Merges matching-name MeshRenderers into one chunk per distinct
-        /// colour (prop tints are shared constants, so exact equality
-        /// buckets them) with one DefaultLitMaterial each; batching is
-        /// off in ProjectSettings. These groups wrap the camera, so ~10 m
-        /// grid cells would add draws without culling; colliders stay on
-        /// their objects. Random-tint props (rocks, hills, canopies) are
-        /// left out. Untested in the Unity editor (Roslyn-compiled).
+        /// (colour, texture) pair, one DefaultLitMaterial each (1 draw
+        /// call per chunk). Prop tints are shared constants, so plain
+        /// props still bucket by colour alone; textured props (tree bark,
+        /// canopy) carry their pattern and tiling onto the chunk. These
+        /// groups wrap the camera; colliders stay on their objects.
+        /// Random-tint props (rocks, hills, canopies) are left out.
+        /// Untested in the Unity editor (Roslyn-compiled).
         /// </summary>
         internal static void CombineInto(GameObject arenaRoot,
             string childRootName, bool shadowsOn, params string[] prefixes)
@@ -518,6 +519,8 @@ namespace WhackySlappy.Core
             if (childRoot == null) return;
             var buckets = new List<List<MeshRenderer>>();
             var colors = new List<Color>();
+            var textures = new List<Texture>();
+            var scales = new List<Vector2>();
             var layers = new List<int>();
             foreach (var r in childRoot.GetComponentsInChildren<MeshRenderer>(false))
             {
@@ -529,11 +532,17 @@ namespace WhackySlappy.Core
                     if (r.name.StartsWith(p, System.StringComparison.Ordinal))
                     { match = true; break; }
                 if (!match) continue;
-                int gi = colors.IndexOf(r.sharedMaterial.color);
+                int gi = -1;
+                for (int c = 0; c < colors.Count; c++)
+                    if (colors[c] == r.sharedMaterial.color &&
+                        textures[c] == r.sharedMaterial.mainTexture)
+                    { gi = c; break; }
                 if (gi < 0)
                 {
                     gi = colors.Count;
                     colors.Add(r.sharedMaterial.color);
+                    textures.Add(r.sharedMaterial.mainTexture);
+                    scales.Add(r.sharedMaterial.mainTextureScale);
                     layers.Add(r.gameObject.layer);
                     buckets.Add(new List<MeshRenderer>());
                 }
@@ -573,7 +582,17 @@ namespace WhackySlappy.Core
                 chunk.AddComponent<MeshFilter>().sharedMesh = mesh;
                 var chunkRenderer = chunk.AddComponent<MeshRenderer>();
                 Material chunkMat = DefaultLitMaterial.Create();
-                if (chunkMat != null) chunkMat.color = colors[gi];
+                if (chunkMat != null)
+                {
+                    chunkMat.color = colors[gi];
+                    if (textures[gi] != null)
+                    {
+                        // Textured chunks (tree bark / canopy) keep the
+                        // pattern and its tiling from the bucket sources.
+                        chunkMat.mainTexture = textures[gi];
+                        chunkMat.mainTextureScale = scales[gi];
+                    }
+                }
                 chunkRenderer.sharedMaterial = chunkMat;
                 chunkRenderer.shadowCastingMode =
                     shadowsOn ? ShadowCastingMode.On : ShadowCastingMode.Off;
