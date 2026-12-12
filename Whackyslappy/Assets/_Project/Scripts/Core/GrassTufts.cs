@@ -126,15 +126,17 @@ namespace WhackySlappy.Core
         // 44 flowers scattered over [-18, 18]^2, each a petal star + centre
         // disc + crossed stem, merged into THREE MeshRenderers total (one per
         // material) under a single "Daisies" GameObject: +3 draw calls.
+        // Heads 0.20 m across, centres 0.056 m across, stems 0.26 m tall and
+        // 0.02 m wide (doubled from V9's 0.10 m heads for 1280x720 legibility).
         private const int DaisyCount = 44;
         private const float DaisyExtent = 18f;
-        private const float DaisyPetalTip = 0.05f;
-        private const float DaisyPetalValley = 0.022f;
-        private const float DaisyHeadY = 0.16f;
-        private const float DaisyCentreY = 0.165f;
-        private const float DaisyCentreRadius = 0.014f;
-        private const float DaisyStemWidth = 0.014f;
-        private const float DaisyStemTop = 0.16f;
+        private const float DaisyPetalTip = 0.10f;
+        private const float DaisyPetalValley = 0.045f;
+        private const float DaisyHeadY = 0.26f;
+        private const float DaisyCentreY = 0.265f;
+        private const float DaisyCentreRadius = 0.028f;
+        private const float DaisyStemWidth = 0.020f;
+        private const float DaisyStemTop = 0.26f;
 
         /// <summary>
         /// Builds the daisy field: one merged mesh per material (petals,
@@ -155,7 +157,7 @@ namespace WhackySlappy.Core
             Material stemMat = DefaultLitMaterial.Create();
             if (petalMat == null || centreMat == null || stemMat == null)
                 return;
-            petalMat.color = new Color(0.98f, 0.97f, 0.92f);
+            petalMat.color = new Color(1.0f, 0.99f, 0.94f);
             centreMat.color = new Color(1.0f, 0.86f, 0.16f);
             stemMat.color = new Color(0.30f, 0.52f, 0.18f);
 
@@ -175,8 +177,8 @@ namespace WhackySlappy.Core
                 float dx = (float)(rng.NextDouble() * 2.0 - 1.0) * DaisyExtent;
                 float dz = (float)(rng.NextDouble() * 2.0 - 1.0) * DaisyExtent;
 
-                // Petal head: flat 10-point star (5 tips at 0.05 m, 5 valleys
-                // at 0.022 m alternating), fan of 10 triangles from the centre.
+                // Petal head: flat 10-point star (5 tips at 0.10 m, 5 valleys
+                // at 0.045 m alternating), fan of 10 triangles from the centre.
                 int headBase = petalVerts.Count;
                 petalVerts.Add(new Vector3(dx, DaisyHeadY, dz));
                 petalNormals.Add(Vector3.up);
@@ -207,7 +209,7 @@ namespace WhackySlappy.Core
                     petalTris.Add(a); petalTris.Add(c); petalTris.Add(b);
                 }
 
-                // Centre disc: flat 8-gon, radius 0.014 m, just above the head.
+                // Centre disc: flat 8-gon, radius 0.028 m, just above the head.
                 int discBase = centreVerts.Count;
                 centreVerts.Add(new Vector3(dx, DaisyCentreY, dz));
                 centreNormals.Add(Vector3.up);
@@ -237,8 +239,8 @@ namespace WhackySlappy.Core
                     centreTris.Add(a); centreTris.Add(c); centreTris.Add(b);
                 }
 
-                // Stem: two crossed vertical quads, each 0.014 m wide, from
-                // y = 0 to y = 0.16, crossing at 90 degrees. Each quad is
+                // Stem: two crossed vertical quads, each 0.02 m wide, from
+                // y = 0 to y = 0.26, crossing at 90 degrees. Each quad is
                 // double-sided: the same four corners are emitted twice (the
                 // second set duplicates the vertices) with reversed winding and
                 // flipped normals, so the stem is visible and front-lit from
