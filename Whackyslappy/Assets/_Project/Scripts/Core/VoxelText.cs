@@ -23,6 +23,13 @@ namespace WhackySlappy.Core
         private const int CacheLimit = 32; // max cached meshes before ClearCache() runs
         private const float SpawnCellSize = 1f; // Spawn builds at this cell size; height is applied via scale
         private const float LifetimeSeconds = 3f; // safety-net self-destruct delay
+        private const float PopSeconds = 0.06f; // pop-in phase: 0.85x -> 1.25x of requested height
+        private const float ShrinkSeconds = 0.30f; // shrink phase: 1.25x -> 0x (total life 0.36 s)
+        private const float PopStartScale = 0.85f; // scale factor at spawn, relative to requested height
+        private const float PopEndScale = 1.25f; // peak scale factor after the pop-in
+        private const int MaxLiveWords = 6; // cap on simultaneously alive words
+
+        private static int s_liveWords; // number of alive spawned words (decremented in OnDestroy)
 
         private static readonly Dictionary<(string, float, Color), Mesh> s_meshCache =
             new Dictionary<(string, float, Color), Mesh>();
@@ -56,12 +63,19 @@ namespace WhackySlappy.Core
         /// at <paramref name="position"/>, scaled so the block is <paramref name="height"/>
         /// units tall, tinted <paramref name="color"/>, and parented to
         /// <paramref name="parent"/>. A small component billboards it toward Camera.main
-        /// each LateUpdate and destroys it after 3 seconds as a safety net.
-        /// Returns null for empty text or a non-positive height.
+        /// each LateUpdate: it pops from 0.85x to 1.25x of <paramref name="height"/> over
+        /// 0.06 s, shrinks to zero over the next 0.30 s, then destroys itself (total life
+        /// 0.36 s; a 3 s safety-net destroy remains). At most 6 words may be alive at
+        /// once. Returns null for empty text, a non-positive height, or when the cap of
+        /// 6 live words is already reached.
         /// </summary>
         public static GameObject Spawn(string word, Vector3 position, Color color, float height, Transform parent)
         {
             if (string.IsNullOrEmpty(word) || height <= 0f)
+                return null;
+
+            // Cap: refuse (return null) instead of destroying the oldest word.
+            if (s_liveWords >= MaxLiveWords)
                 return null;
 
             Mesh mesh = Build(word, SpawnCellSize, color);
@@ -86,6 +100,9 @@ namespace WhackySlappy.Core
             }
             renderer.shadowCastingMode = ShadowCastingMode.Off;
 
+            // Increment right before the component that decrements in OnDestroy
+            // is attached, so the counter cannot leak on early destruction.
+            s_liveWords++;
             go.AddComponent<VoxelBillboard>();
             return go;
         }
@@ -214,22 +231,62 @@ namespace WhackySlappy.Core
         }
 
         /// <summary>
-        /// Billboards the spawned word toward Camera.main each LateUpdate and destroys
-        /// the GameObject after a few seconds as a safety net.
+        /// Billboards the spawned word toward Camera.main each LateUpdate and runs its
+        /// life: pop from 0.85x to 1.25x of the base scale over 0.06 s, shrink from
+        /// 1.25x to zero over the next 0.30 s, then destroy (total 0.36 s). A hard
+        /// safety-net destroy at 3 s remains in case the animation path is ever skipped.
+        /// Decrements the live-word counter in OnDestroy so it cannot leak.
         /// </summary>
         private sealed class VoxelBillboard : MonoBehaviour
         {
             private Camera m_camera;
             private float m_age;
+            private Vector3 m_baseScale; // scale requested at spawn (height / 7 cells)
+
+            private void Awake()
+            {
+                // Spawn sets localScale before adding this component, so the
+                // requested size is captured here; the animation multiplies it.
+                m_baseScale = transform.localScale;
+            }
+
+            private void OnDestroy()
+            {
+                // Runs on every destruction path (timer, scene unload, early
+                // destroy), so the cap counter can never leak.
+                s_liveWords--;
+            }
 
             private void LateUpdate()
             {
                 m_age += Time.deltaTime;
+
+                // Hard safety net: never survive 3 s no matter what.
                 if (m_age >= LifetimeSeconds)
                 {
                     Destroy(gameObject);
                     return;
                 }
+
+                float factor;
+                if (m_age < PopSeconds)
+                {
+                    // Pop in: 0.85x -> 1.25x of the requested height.
+                    factor = Mathf.Lerp(PopStartScale, PopEndScale, m_age / PopSeconds);
+                }
+                else if (m_age < PopSeconds + ShrinkSeconds)
+                {
+                    // Shrink out: 1.25x -> 0x over 0.30 s.
+                    factor = Mathf.Lerp(PopEndScale, 0f, (m_age - PopSeconds) / ShrinkSeconds);
+                }
+                else
+                {
+                    // Life over (0.36 s): destroy now.
+                    Destroy(gameObject);
+                    return;
+                }
+
+                transform.localScale = m_baseScale * factor;
 
                 if (m_camera == null)
                     m_camera = Camera.main;
