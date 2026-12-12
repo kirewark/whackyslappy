@@ -1,34 +1,45 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace WhackySlappy.Core
 {
     /// <summary>
-    /// Runtime IMGUI shape helper. Builds two tiny white textures once and
-    /// draws rounded rectangles and pills from a flat two-band fill plus
-    /// four corner patches, so the corner radius never stretches and no
-    /// seam can show between slices. No assets, no shaders, WebGL-safe.
+    /// Runtime IMGUI shape helper. Builds one tiny white texture per
+    /// integer corner radius, each holding the four corner patches at
+    /// their exact on-screen size, and draws rounded rectangles and pills
+    /// from solid bands plus those 1:1 patches, so a corner arc is never
+    /// magnified and its edge carries an analytic antialiased fringe
+    /// instead of binary stair-steps. No assets, no shaders, WebGL-safe.
     /// </summary>
     public static class UiShapes
     {
-        private const int kTexSize = 32;
-        private const int kCornerRadius = 10;
+        // Corner patches are drawn 1 px wider than the radius so they
+        // overlap the solid bands inward and no seam can show (edge-to-
+        // edge patches left 1 px gaps where the corner texture met the
+        // bands in the first CI frames).
+        private const int kSeamPx = 1;
 
-        private static Texture2D s_rounded;
+        // One texture per integer radius the callers ask for, keyed on
+        // the radius alone. Clamped to [1, floor(min(w,h)/2)] at draw
+        // time, so the sheet count stays tiny.
+        private static readonly Dictionary<int, Texture2D> s_cornerTextures =
+            new Dictionary<int, Texture2D>();
+
         private static Texture2D s_solid;
         private static bool s_warmedUp;
 
         /// <summary>
-        /// Builds the cached textures. Safe to call every frame; the build
-        /// runs at most once. The draw methods call it automatically.
+        /// Builds the cached band texture. Safe to call every frame; the
+        /// build runs at most once. Corner textures build lazily per
+        /// radius. The draw methods call this automatically.
         /// </summary>
         public static void WarmUp()
         {
-            if (s_warmedUp && s_rounded != null && s_solid != null)
+            if (s_warmedUp && s_solid != null)
             {
                 return;
             }
 
-            s_rounded = BuildRoundedSquare();
             s_solid = BuildSolidSquare();
             s_warmedUp = true;
         }
@@ -36,7 +47,9 @@ namespace WhackySlappy.Core
         /// <summary>
         /// Draws a filled rounded rectangle inside r. cornerPx is the corner
         /// radius in pixels, clamped to half the shorter side. Draws nothing
-        /// when the rect has no area.
+        /// when the rect has no area. The rect is snapped to whole pixels
+        /// so the bands meet the corner patches on pixel boundaries and
+        /// every texel lands 1:1 on the screen.
         /// </summary>
         public static void DrawRoundedRect(Rect r, Color c, int cornerPx)
         {
@@ -47,49 +60,53 @@ namespace WhackySlappy.Core
 
             WarmUp();
 
-            float rad = Mathf.Min(cornerPx, Mathf.Min(r.width, r.height) * 0.5f);
-            if (rad < 1f)
+            int px = Mathf.RoundToInt(r.x);
+            int py = Mathf.RoundToInt(r.y);
+            int pw = Mathf.RoundToInt(r.width);
+            int ph = Mathf.RoundToInt(r.height);
+
+            int maxRad = Mathf.FloorToInt(Mathf.Min(pw, ph) * 0.5f);
+            if (maxRad < 1)
             {
                 // Too small to round: one flat slice.
                 GUI.color = c;
-                GUI.DrawTexture(r, s_solid);
+                GUI.DrawTexture(new Rect(px, py, pw, ph), s_solid);
                 GUI.color = Color.white;
                 return;
             }
 
-            // Corner size as a fraction of the 32 px source texture.
-            float c0 = kCornerRadius / (float)kTexSize;
-            float c1 = 1f - c0;
-
-            float x = r.x;
-            float y = r.y;
-            float w = r.width;
-            float h = r.height;
-            float radW = rad;
-            float radH = rad;
+            int rad = Mathf.Clamp(cornerPx, 1, maxRad);
+            Texture2D corners = GetCornerTexture(rad);
 
             // Flat fill first: two solid bands that overlap in the middle
-            // cover everything except the four corner squares. Overlapping
-            // quads leave no seam; the old nine-slice version showed 1 px
-            // background gaps where adjacent slices met (the card rim and
-            // the key-cap middles in the first CI frames).
+            // cover everything except the four corner squares.
             GUI.color = c;
-            GUI.DrawTexture(new Rect(x + radW, y, w - 2f * radW, h), s_solid);
-            GUI.DrawTexture(new Rect(x, y + radH, w, h - 2f * radH), s_solid);
-            GUI.color = Color.white;
+            if (pw > 2 * rad)
+            {
+                GUI.DrawTexture(new Rect(px + rad, py, pw - 2 * rad, ph), s_solid);
+            }
+            if (ph > 2 * rad)
+            {
+                GUI.DrawTexture(new Rect(px, py + rad, pw, ph - 2 * rad), s_solid);
+            }
 
-            // Then the four corner patches from the rounded texture, drawn
-            // on top. Each patch is dilated 1 px INWARD (toward the bands)
-            // so it always overlaps the solid fill: edge-to-edge patches
-            // left a 1 px seam where the corner texture's antialiased
-            // border met the bands. The dilation never grows past the rect,
-            // so the rounded silhouette stays exactly rad. Source UVs are
-            // Unity bottom-up; GUI rects are top-down.
-            const float seam = 1f;
-            DrawSlice(c, new Rect(x, y, radW + seam, radH + seam), new Rect(0f, c1, c0, c0));           // top-left
-            DrawSlice(c, new Rect(x + w - radW - seam, y, radW + seam, radH + seam), new Rect(c1, c1, c0, c0)); // top-right
-            DrawSlice(c, new Rect(x, y + h - radH - seam, radW + seam, radH + seam), new Rect(0f, 0f, c0, c0)); // bottom-left
-            DrawSlice(c, new Rect(x + w - radW - seam, y + h - radH - seam, radW + seam, radH + seam), new Rect(c1, 0f, c0, c0)); // bottom-right
+            // Then the four corner patches on top, each drawn at its native
+            // size (rad + kSeamPx texels into rad + kSeamPx pixels, 1:1)
+            // from its quadrant of the shared corner sheet. The 1 px seam
+            // dilation keeps every patch overlapping the bands inward, and
+            // never grows past the rect, so the silhouette stays exactly
+            // rad. Quadrant UVs are Unity bottom-up; GUI rects are
+            // top-down.
+            int patch = rad + kSeamPx;
+            const float half = 0.5f;
+            var uvTL = new Rect(0f, half, half, half);
+            var uvTR = new Rect(half, half, half, half);
+            var uvBL = new Rect(0f, 0f, half, half);
+            var uvBR = new Rect(half, 0f, half, half);
+            GUI.DrawTextureWithTexCoords(new Rect(px, py, patch, patch), corners, uvTL);
+            GUI.DrawTextureWithTexCoords(new Rect(px + pw - patch, py, patch, patch), corners, uvTR);
+            GUI.DrawTextureWithTexCoords(new Rect(px, py + ph - patch, patch, patch), corners, uvBL);
+            GUI.DrawTextureWithTexCoords(new Rect(px + pw - patch, py + ph - patch, patch, patch), corners, uvBR);
 
             GUI.color = Color.white;
         }
@@ -104,48 +121,89 @@ namespace WhackySlappy.Core
             DrawRoundedRect(r, c, Mathf.RoundToInt(r.height * 0.5f));
         }
 
-        // One of the four corner patches. The source rect is a patch of the
-        // rounded texture; stretching it over the destination keeps the
-        // corners round. (The flat bands cover the edges and the middle —
-        // see DrawRoundedRect.)
-        private static void DrawSlice(Color c, Rect dst, Rect src)
+        /// <summary>
+        /// Repo teardown path for static state: runs on subsystem
+        /// registration (play-mode entry / domain reload) and destroys
+        /// every generated texture so nothing leaks between sessions.
+        /// </summary>
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
         {
-            if (dst.width <= 0f || dst.height <= 0f)
+            foreach (Texture2D tex in s_cornerTextures.Values)
             {
-                return;
+                if (tex != null)
+                {
+                    Object.Destroy(tex);
+                }
             }
+            s_cornerTextures.Clear();
 
-            GUI.color = c;
-            GUI.DrawTextureWithTexCoords(dst, s_rounded, src);
+            if (s_solid != null)
+            {
+                Object.Destroy(s_solid);
+                s_solid = null;
+            }
+            s_warmedUp = false;
         }
 
-        private static Texture2D BuildRoundedSquare()
+        // The per-radius corner sheet, built once and cached. Never
+        // rebuilt per frame: the dictionary makes steady-state drawing
+        // allocation-free.
+        private static Texture2D GetCornerTexture(int radius)
         {
-            var tex = new Texture2D(kTexSize, kTexSize, TextureFormat.RGBA32, false)
+            if (s_cornerTextures.TryGetValue(radius, out Texture2D tex) && tex != null)
             {
-                name = "UiShapes.Rounded",
+                return tex;
+            }
+
+            Texture2D fresh = BuildCornerTexture(radius);
+            s_cornerTextures[radius] = fresh;
+            return fresh;
+        }
+
+        // One 2s x 2s sheet (s = radius + kSeamPx) holding the four corner
+        // patches, each s x s texels, so a patch draws 1:1 from its
+        // quadrant at any radius. Alpha is analytic: the signed distance
+        // from each texel centre to the rounded-rect boundary drives a
+        // ~1 px coverage fringe, so arcs and edges stay smooth with no
+        // magnification and no binary step. RGB stays white; GUI.color
+        // tints it at draw time.
+        private static Texture2D BuildCornerTexture(int radius)
+        {
+            int s = radius + kSeamPx;
+            int size = 2 * s;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = "UiShapes.Corner" + radius,
                 filterMode = FilterMode.Bilinear,
                 wrapMode = TextureWrapMode.Clamp,
+                hideFlags = HideFlags.HideAndDontSave,
             };
 
-            var pixels = new Color[kTexSize * kTexSize];
-            float radius = kCornerRadius;
-            float halfEdge = 0.5f; // 1 px soft edge, centred on the boundary.
-
-            for (int py = 0; py < kTexSize; py++)
+            var pixels = new Color[size * size];
+            for (int row = 0; row < size; row++)
             {
-                for (int px = 0; px < kTexSize; px++)
+                for (int col = 0; col < size; col++)
                 {
-                    // The rounded square is the inset rectangle grown by a
-                    // radius: a pixel is inside when its distance to the
-                    // inset rect is <= radius. Alpha ramps over 1 px.
-                    float cx = Mathf.Clamp(px + 0.5f, radius, kTexSize - radius);
-                    float cy = Mathf.Clamp(py + 0.5f, radius, kTexSize - radius);
-                    float dx = px + 0.5f - cx;
-                    float dy = py + 0.5f - cy;
-                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
-                    float alpha = Mathf.Clamp01(radius - dist + halfEdge);
-                    pixels[py * kTexSize + px] = new Color(1f, 1f, 1f, alpha);
+                    // Distance of the texel centre from the nearest rect
+                    // corner; each quadrant ends up holding the correctly
+                    // oriented patch for that corner of the destination.
+                    float cx = (col < s ? col : size - 1 - col) + 0.5f;
+                    float cy = (row < s ? row : size - 1 - row) + 0.5f;
+
+                    // Rounded-box signed distance with the corner arc
+                    // centred at (radius, radius): negative inside, zero
+                    // on the boundary. Clamp01(0.5 - sd) is the coverage
+                    // alpha: 1 a half pixel inside, 0 a half pixel out.
+                    float qx = radius - cx;
+                    float qy = radius - cy;
+                    float dx = Mathf.Max(qx, 0f);
+                    float dy = Mathf.Max(qy, 0f);
+                    float sd = Mathf.Sqrt(dx * dx + dy * dy)
+                             + Mathf.Min(Mathf.Max(qx, qy), 0f)
+                             - radius;
+                    float alpha = Mathf.Clamp01(0.5f - sd);
+                    pixels[row * size + col] = new Color(1f, 1f, 1f, alpha);
                 }
             }
 
@@ -161,6 +219,7 @@ namespace WhackySlappy.Core
                 name = "UiShapes.Solid",
                 filterMode = FilterMode.Bilinear,
                 wrapMode = TextureWrapMode.Clamp,
+                hideFlags = HideFlags.HideAndDontSave,
             };
 
             var pixels = new Color[9];

@@ -46,13 +46,27 @@ namespace WhackySlappy.Core
         private static AudioClip[] s_ouchClips;
         private static bool s_ouchLoadAttempted;
         private static readonly AudioClip[][] s_tierClips = new AudioClip[3][];
+        // Clip index last played from each tier pool ([0] low, [1] mid,
+        // [2] high). Only the bag refill guard reads it, so a fresh bag
+        // never opens with a back-to-back repeat.
         private static readonly int[] s_tierLast = { -1, -1, -1 };
+        // Shuffled-bag selection (replaces the old "uniform pick, skip
+        // the last clip" picker): each tier owns a permutation of its
+        // effective pool's non-null clip indices plus a cursor, so every
+        // clip plays exactly once per bag before any can repeat. Bags
+        // are built when the bank loads (EnsureLoaded) and refilled -
+        // one int[] - only when the cursor runs out, never per yelp. A
+        // tier with no clips of its own uses the whole bank, so its bag
+        // is built from s_ouchClips. Same helper shape as
+        // SlapAudio.RefillSlapBag.
+        private static readonly int[][] s_tierBags = new int[3][];
+        private static readonly int[] s_tierBagCursors = new int[3];
 
         // Phase 2: the bank's comedic Boing_* clips are plain members of
         // the regular Low/Mid/High Ouch tier pools (BuildVoiceTiers sorts
         // by name suffix only). No separate Boing bucket and no
         // Launch-strength bias — every clip in a tier, Boing_ or not,
-        // is picked uniformly from that tier's pool.
+        // plays from that tier's shuffled bag.
 
         /// <summary>
         /// Play one NPC reaction/yelp sound: rate-limited per NPC and
@@ -98,7 +112,9 @@ namespace WhackySlappy.Core
 
             // Prefer a real Ouch clip from the SoundBank; the procedural
             // kit below is the fallback when the bank is missing or empty.
-            AudioClip ouchClip = PickOuchClip(tier);
+            int ouchClipIndex;
+            int ouchPoolSize;
+            AudioClip ouchClip = PickOuchClip(tier, out ouchClipIndex, out ouchPoolSize);
             // Headroom below a slap's full blast so a crowd of yelps
             // does not clip when many voices overlap (16-voice budget).
             float volume = Mathf.Lerp(0.25f, 0.85f, strength)
@@ -114,9 +130,16 @@ namespace WhackySlappy.Core
             {
                 // Real clips only get +/-5% jitter: the tier sets the pitch band.
                 float ouchPitch = Random.Range(0.95f, 1.05f);
-                // Chest height, not feet: the voice rides the NPC torso.
-                SlapAudio.PlayClip(ouchClip, position, volume, ouchPitch, follow,
+                // Chest height, not feet: the voice rides on the NPC's torso.
+                bool played = SlapAudio.PlayClip(ouchClip, position, volume, ouchPitch, follow,
                     new Vector3(0f, 1.0f, 0f));
+                // Only record yelps that actually sounded: requests
+                // discarded at the 16-source voice cap must not reach
+                // the ?audio=1 counter.
+                if (played)
+                {
+                    SlapAudio.NoteOuchPlay((int)tier, ouchClipIndex, ouchPoolSize);
+                }
                 return;
             }
 
@@ -141,74 +164,125 @@ namespace WhackySlappy.Core
             SlapAudio.Play(kind, position, volume, follow, new Vector3(0f, 1.0f, 0f));
         }
 
-        // Returns a random non-null Ouch clip from the tier pool, the
-        // comedic Boing_* clips included: BuildVoiceTiers puts every bank
-        // clip into a tier by name suffix, so no strength-based bias is
-        // needed here. Loads the bank lazily once; returns null when no
-        // clips are available.
-        private static AudioClip PickOuchClip(VoiceTier tier)
+        // Loads the SoundBank once (first call wins), buckets the clips
+        // into the Low/Mid/High tier pools and builds each tier's bag.
+        // Idempotent; also called from GetOuchTierCounts so the
+        // ?audio=1 boot log can resolve the bank before any yelp.
+        private static void EnsureLoaded()
         {
-            if (!s_ouchLoadAttempted)
-            {
-                s_ouchLoadAttempted = true;
-                SoundBank bank = SoundBank.Load();
-                s_ouchClips = bank != null ? bank.Ouch : null;
-                BuildVoiceTiers();
-            }
+            if (s_ouchLoadAttempted) return;
+            s_ouchLoadAttempted = true;
+            SoundBank bank = SoundBank.Load();
+            s_ouchClips = bank != null ? bank.Ouch : null;
+            BuildVoiceTiers();
+            BuildTierBags();
+        }
 
+        // Returns the next Ouch clip for this tier from the tier's
+        // shuffled bag: the comedic Boing_* clips included, since
+        // BuildVoiceTiers puts every bank clip into a tier by name
+        // suffix. clipIndex and poolSize describe the clip inside the
+        // effective pool (the tier's own clips, or the whole bank when
+        // the tier is empty) so the ?audio=1 counter can record it.
+        // Loads the bank lazily once; returns null when no clips are
+        // available.
+        private static AudioClip PickOuchClip(VoiceTier tier, out int clipIndex,
+            out int poolSize)
+        {
+            EnsureLoaded();
+
+            clipIndex = -1;
+            poolSize = 0;
             int tierIndex = (int)tier;
             AudioClip[] clips = s_tierClips[tierIndex];
             if (clips == null || clips.Length == 0) clips = s_ouchClips;
-            return PickFromPool(clips, s_tierLast, tierIndex);
+            if (clips == null || clips.Length == 0) return null;
+
+            int[] bag = s_tierBags[tierIndex];
+            if (bag == null || s_tierBagCursors[tierIndex] >= bag.Length)
+            {
+                RefillTierBag(tierIndex, clips);
+                bag = s_tierBags[tierIndex];
+            }
+            if (bag == null || s_tierBagCursors[tierIndex] >= bag.Length) return null;
+
+            clipIndex = bag[s_tierBagCursors[tierIndex]++];
+            s_tierLast[tierIndex] = clipIndex;
+            poolSize = clips.Length;
+            return clips[clipIndex];
         }
 
-        // Picks uniformly from the pool entries other than the one played
-        // last from that pool, so the same clip never repeats back-to-back
-        // when the pool holds more than one (pick from the n-1 other
-        // indices, allocation-free). The scan below only steps over null
-        // holes left by a rebuilt bank.
-        private static AudioClip PickFromPool(AudioClip[] pool, int[] lastPick, int poolIndex)
+        // Builds each tier's bag from the pool that tier actually uses
+        // (its own clips, or the whole bank when it has none), once the
+        // bank is loaded.
+        private static void BuildTierBags()
         {
-            if (pool == null || pool.Length == 0) return null;
-
-            int count = pool.Length;
-            int last = lastPick[poolIndex];
-
-            int first;
-            if (count > 1 && last >= 0 && last < count)
+            for (int t = 0; t < s_tierBags.Length; t++)
             {
-                // Random.Range(int, int) max is exclusive: r lands in
-                // 0..count-2, then skipping over `last` makes the choice
-                // uniform across the count-1 entries that are not `last`.
-                int r = Random.Range(0, count - 1);
-                first = r < last ? r : r + 1;
+                AudioClip[] clips = s_tierClips[t];
+                if (clips == null || clips.Length == 0) clips = s_ouchClips;
+                RefillTierBag(t, clips);
             }
-            else
-            {
-                first = Random.Range(0, count);
-            }
+        }
 
-            for (int n = 0; n < count; n++)
+        // Refills tier `poolIndex`'s bag with a Fisher-Yates permutation
+        // of the non-null clip indices of `clips` (null holes are
+        // skipped). If the clip last played from this pool (s_tierLast)
+        // lands in slot 0, it is swapped with a random other slot, so a
+        // fresh bag never opens with a back-to-back repeat. One int[]
+        // per refill. Same helper shape as SlapAudio.RefillSlapBag.
+        private static void RefillTierBag(int poolIndex, AudioClip[] clips)
+        {
+            if (clips == null)
             {
-                int index = (first + n) % count;
-                AudioClip candidate = pool[index];
-                if (candidate == null) continue;
-                if (index == last && count > 1) continue;
-                lastPick[poolIndex] = index;
-                return candidate;
+                s_tierBags[poolIndex] = null;
+                s_tierBagCursors[poolIndex] = 0;
+                return;
             }
 
-            // Only one non-null clip exists (it matched lastPick):
-            // replay it rather than staying silent.
-            for (int n = 0; n < pool.Length; n++)
+            int count = 0;
+            for (int i = 0; i < clips.Length; i++)
             {
-                if (pool[n] != null)
-                {
-                    lastPick[poolIndex] = n;
-                    return pool[n];
-                }
+                if (clips[i] != null) count++;
             }
-            return null;
+
+            int[] bag = new int[count];
+            int n = 0;
+            for (int i = 0; i < clips.Length; i++)
+            {
+                if (clips[i] != null) bag[n++] = i;
+            }
+
+            for (int i = bag.Length - 1; i > 0; i--)
+            {
+                int j = Random.Range(0, i + 1);
+                int swap = bag[i];
+                bag[i] = bag[j];
+                bag[j] = swap;
+            }
+
+            int last = s_tierLast[poolIndex];
+            if (bag.Length > 1 && bag[0] == last)
+            {
+                int j = Random.Range(1, bag.Length);
+                int swap = bag[0];
+                bag[0] = bag[j];
+                bag[j] = swap;
+            }
+
+            s_tierBags[poolIndex] = bag;
+            s_tierBagCursors[poolIndex] = 0;
+        }
+
+        // ?audio=1 boot stats (the only caller is SlapAudio's boot log):
+        // forces the lazy SoundBank load and reports how many clips each
+        // tier pool holds. Internal: same assembly, no public surface.
+        internal static void GetOuchTierCounts(out int low, out int mid, out int high)
+        {
+            EnsureLoaded();
+            low = s_tierClips[0] != null ? s_tierClips[0].Length : 0;
+            mid = s_tierClips[1] != null ? s_tierClips[1].Length : 0;
+            high = s_tierClips[2] != null ? s_tierClips[2].Length : 0;
         }
 
         // Bucket the loaded clips once into the three tiers by name suffix
@@ -258,6 +332,8 @@ namespace WhackySlappy.Core
             s_ouchLoadAttempted = false;
             System.Array.Clear(s_tierClips, 0, s_tierClips.Length);
             s_tierLast[0] = s_tierLast[1] = s_tierLast[2] = -1;
+            System.Array.Clear(s_tierBags, 0, s_tierBags.Length);
+            s_tierBagCursors[0] = s_tierBagCursors[1] = s_tierBagCursors[2] = 0;
         }
     }
 }
