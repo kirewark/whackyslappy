@@ -24,6 +24,9 @@ MonoBehaviour:
   - {fileID: 8300000, guid: 2324a89fe68245eab1ceaf6db1ab29a0, type: 3}
   - {fileID: 8300000, guid: 6df13ef033bf47b4aa83d1033d7a98aa, type: 3}
   - {fileID: 8300000, guid: 29b575b59d81d4c459c58b25bd4b7e8b, type: 3}
+  - {fileID: 8300000, guid: fae46093adf140d7b72adc5375446d34, type: 3}
+  - {fileID: 8300000, guid: 9d66ffb27b6e43ff9157403dd471c7e1, type: 3}
+  - {fileID: 8300000, guid: 9c973e78c394429cb48085f0ff1e35a8, type: 3}
   SlapHard:
   - {fileID: 8300000, guid: 2836e8453f0c83643b150f6a5d615c50, type: 3}
   - {fileID: 8300000, guid: 71229ea3a871aed45b2e3ffbac5b32c3, type: 3}
