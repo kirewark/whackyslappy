@@ -162,7 +162,7 @@ namespace WhackySlappy.Core
             Mesh cloudMesh = new Mesh { name = "SkyDressing_Clouds" };
             if (vertexCount > 65000)
                 cloudMesh.indexFormat = IndexFormat.UInt32;
-            cloudMesh.CombineMeshes(cloudInstances, true, false);
+            cloudMesh.CombineMeshes(cloudInstances, true, true);
             cloudMesh.RecalculateBounds();
             for (int i = 0; i < puffMeshes.Count; i++)
                 Object.DestroyImmediate(puffMeshes[i]);
@@ -232,7 +232,7 @@ namespace WhackySlappy.Core
             };
 
             Mesh puff = new Mesh { name = "CloudPuff" };
-            puff.CombineMeshes(instances, true, false);
+            puff.CombineMeshes(instances, true, true);
             puff.RecalculateBounds();
 
             Object.DestroyImmediate(main);

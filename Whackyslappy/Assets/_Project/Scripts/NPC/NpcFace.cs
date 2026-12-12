@@ -274,7 +274,7 @@ namespace WhackySlappy.NPC
             }
 
             Mesh grin = new Mesh { name = "NpcFace_Grin" };
-            grin.CombineMeshes(instances, true, false);
+            grin.CombineMeshes(instances, true, true);
             grin.RecalculateBounds();
             DestroyImmediate(template);
 
