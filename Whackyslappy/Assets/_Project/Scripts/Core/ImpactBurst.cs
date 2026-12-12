@@ -86,8 +86,9 @@ namespace WhackySlappy.Core
         private static readonly Color TierOrange = new Color(1.0f, 0.45f, 0.12f);
         // Tier size scale, applied to the burst root so stars, ring and
         // dust all rescale proportionally: reel is the base size, launch
-        // the biggest. The launch ring stays under the 1.3 m radius cap
-        // (0.90 * 1.30 = 1.17 m). Static, so no per-hit allocation.
+        // the biggest. The launch ring stays under the 1.3 m diameter cap
+        // (RingFullDiameter 0.90 * 1.30 = 1.17 m across, 0.585 m radius).
+        // Static, so no per-hit allocation.
         private static readonly float[] TierScale = { 1.0f, 1.15f, 1.30f };
 
         // Statics leak across play sessions (rule 21), so this is

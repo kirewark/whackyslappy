@@ -84,7 +84,7 @@ namespace WhackySlappy.Core
         // match. The sun is geometry, not a texture: a triangle fan
         // core disc of SunCoreRadius (about 10 degrees across the
         // whole disc at SunDistance) plus two halo rings out to
-        // SunHaloOuterRadius (about 19 degrees). Vertex colours carry
+        // SunHaloOuterRadius (about 23 degrees). Vertex colours carry
         // all colour and alpha on a white-texture Sprites/Default
         // material, so nothing depends on a radial texture taking
         // effect — a textured quad can render as a flat rectangle, a
@@ -94,9 +94,10 @@ namespace WhackySlappy.Core
         private const float SunAzimuthDegrees = 18f;
         private const float SunCoreRadius = 22f;
         private const float SunHaloMiddleRadius = 32f;
-        private const float SunHaloOuterRadius = 44f;
-        private const float SunHalo1InnerAlpha = 0.45f;
-        private const float SunHalo2InnerAlpha = 0.22f;
+        private const float SunHaloOuterRadius = 52f;
+        // The player blends in LINEAR space, so an alpha of 0.45 renders at about 18% and the halo is invisible.
+        private const float SunHalo1InnerAlpha = 0.70f;
+        private const float SunHalo2InnerAlpha = 0.38f;
         private const int SunMeshSegments = 64;
         private static readonly Color SunCoreColor = new Color(1.0f, 0.96f, 0.82f);
         private static readonly Color SunRimColor = new Color(0.93f, 0.82f, 0.58f);
@@ -281,9 +282,10 @@ namespace WhackySlappy.Core
             Mesh haloMesh = new Mesh { name = "SkyDressing_SunHaloMesh" };
             haloMesh.CombineMeshes(new[]
             {
-                new CombineInstance { mesh = ringNear },
-                new CombineInstance { mesh = ringFar },
+                new CombineInstance { mesh = ringNear, transform = Matrix4x4.identity },
+                new CombineInstance { mesh = ringFar, transform = Matrix4x4.identity },
             }, true, true);
+            haloMesh.RecalculateBounds();
             Object.Destroy(ringNear);
             Object.Destroy(ringFar);
 

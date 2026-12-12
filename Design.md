@@ -249,7 +249,7 @@ The player does not push NPCs by walking into them in v0. The slap is the only i
 | Player fence | Invisible walls on layer `PlayerBlocker` around the edge. They block the player only. |
 | Kill height | Y = −10 m (NPCs below this despawn). |
 | Lighting | One directional light + ambient. |
-| Look | Grid or checker floor so speed and distance are easy to read. |
+| Look | Warm cartoon meadow: mown bands about 4 m wide on a 40 m floor, 12 000 grass blades (10–22 cm) in 16 merged chunks, 44 white daisies (20 cm heads on 26 cm stems) in three merged meshes, six lighter mown discs on a 9–13 m ring, plus a pastel sky with drifting clouds, air motes and a sun disc with a soft halo. Bunting, hay bales, barrels and a painted centre ring dress the arena. |
 
 The arena is created **in code** by a bootstrap script (no hand-edited scene YAML). See `AGENTS.md`.
 
