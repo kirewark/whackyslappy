@@ -4,15 +4,17 @@ using UnityEngine.Rendering;
 namespace WhackySlappy.Core
 {
     /// <summary>
-    /// The cartoon sky: one warm-cream sun disc with two stacked halo
-    /// rings baked into a single radial texture, chunky billboard clouds
-    /// that drift on one wind vector and wrap inside the arena bounds,
-    /// and a few dozen pale motes over the meadow. Everything is built
-    /// in code — no shader files, no imported assets. The materials use
-    /// the engine's always-included "Sprites/Default" shader (unlit,
-    /// alpha blended, no fog, Cull Off) through the same build-in-code
-    /// pattern as DefaultLitMaterial, so a WebGL build with only stock
-    /// shader variants still shows the sky.
+    /// The cartoon sky: a warm-cream sun — a vertex-coloured triangle
+    /// fan core disc plus a two-ring vertex-alpha halo — chunky
+    /// billboard clouds that drift on one wind vector and wrap inside
+    /// the arena bounds, and a few dozen pale motes over the meadow.
+    /// Everything is built in code — no shader files, no imported
+    /// assets. The materials use the engine's always-included
+    /// "Sprites/Default" shader (unlit, alpha blended, no fog, Cull
+    /// Off) on a white texture, so vertex colours carry all colour and
+    /// alpha; the sun is geometry plus vertex colour rather than a
+    /// radial texture because a textured quad can render as a flat
+    /// rectangle, while a fan and ring meshes cannot.
     ///
     /// The disc sits SunElevationDegrees up, SunAzimuthDegrees off the
     /// +Z axis the default camera faces, and the directional light is
@@ -21,15 +23,19 @@ namespace WhackySlappy.Core
     /// horizon-facing view always has readable clouds in frame.
     ///
     /// Draw-call budget on the default (High) tier: the old sky was one
-    /// merged renderer; the new one is sun (1) + clouds (12, one merged
-    /// quad mesh each) + motes (1) = 14 renderers, a net +13 — exactly
-    /// the cap.
+    /// merged renderer; the new one is sun (a disc plus a two-ring halo
+    /// merged into one mesh) + clouds (12, one merged quad mesh each) +
+    /// motes (1). Merging both halo rings into a single mesh keeps the
+    /// sun from ever carrying a third renderer, so the budget test stays
+    /// inside its +13 cap.
     /// </summary>
     public static class SkyDressing
     {
         // ---- layout ----
         private const int Seed = 9137;
-        // 12 clouds is the most the +13 draw-call budget allows:
+        // The sun is a vertex-coloured disc plus a merged two-ring
+        // halo, but the draw-call budget still counts it as one unit:
+        // 12 clouds is the max the +13 budget allows, so
         // sun (1) + clouds (12) + motes (1) = 14 renderers, net +13.
         private const int CloudCountHigh = 12;
         private const int CloudCountLow = 6;
@@ -75,22 +81,23 @@ namespace WhackySlappy.Core
         // ---- sun ----
         // The disc sits SunDistance away along DefaultSunDirection,
         // in front of the default camera; the light is rotated to
-        // match. The quad is SunQuadSize across; the radial texture
-        // maps r = 1 to the quad half-size, which puts the core disc
-        // about 7 degrees across and the halo about 21 degrees.
+        // match. The sun is geometry, not a texture: a triangle fan
+        // core disc of SunCoreRadius (about 10 degrees across the
+        // whole disc at SunDistance) plus two halo rings out to
+        // SunHaloOuterRadius (about 19 degrees). Vertex colours carry
+        // all colour and alpha on a white-texture Sprites/Default
+        // material, so nothing depends on a radial texture taking
+        // effect — a textured quad can render as a flat rectangle, a
+        // fan and ring meshes cannot.
         private const float SunDistance = 260f;
-        private const float SunQuadSize = 86f;
         private const float SunElevationDegrees = 14f;
         private const float SunAzimuthDegrees = 18f;
-        private const float SunCoreInner = 0.185f;
-        private const float SunRimOuter = 0.225f;
-        private const float SunRimInner = 0.14f;
-        private const float Ring1Center = 0.36f;
-        private const float Ring1Width = 0.06f;
-        private const float Ring1Peak = 0.45f;
-        private const float Ring2Center = 0.56f;
-        private const float Ring2Width = 0.085f;
-        private const float Ring2Peak = 0.28f;
+        private const float SunCoreRadius = 22f;
+        private const float SunHaloMiddleRadius = 32f;
+        private const float SunHaloOuterRadius = 44f;
+        private const float SunHalo1InnerAlpha = 0.45f;
+        private const float SunHalo2InnerAlpha = 0.22f;
+        private const int SunMeshSegments = 64;
         private static readonly Color SunCoreColor = new Color(1.0f, 0.96f, 0.82f);
         private static readonly Color SunRimColor = new Color(0.93f, 0.82f, 0.58f);
         private static readonly Color SunHaloColor = new Color(1.0f, 0.95f, 0.8f);
@@ -121,7 +128,6 @@ namespace WhackySlappy.Core
         // Shared textures and base materials, built once and cached for
         // the process lifetime (they survive scene reloads; only the
         // per-cloud material clones are per Build call).
-        private static Texture2D m_sunTexture;
         private static Texture2D m_cloudTexture;
         private static Texture2D m_moteTexture;
         private static Material m_sunMaterial;
@@ -228,11 +234,12 @@ namespace WhackySlappy.Core
         }
 
         /// <summary>
-        /// The sun disc: one camera-facing quad carrying the radial
-        /// core + halo texture, parked along DefaultSunDirection. A
-        /// light that is passed in gets rotated to shine from the
-        /// disc, so the disc and the shadows always agree. Unlit, so
-        /// it reads at any fog distance.
+        /// The sun: a vertex-coloured triangle fan core disc plus a
+        /// two-ring halo merged into one mesh, both camera-facing
+        /// billboards parked along DefaultSunDirection. A light that
+        /// is passed in gets rotated to shine from the disc, so the
+        /// disc and the shadows always agree. Unlit, so it reads at
+        /// any fog distance.
         /// </summary>
         private static Transform BuildSun(GameObject root, Light sun)
         {
@@ -250,12 +257,49 @@ namespace WhackySlappy.Core
                 root.transform.position + sunDirection * SunDistance;
 
             MeshFilter filter = sunGo.AddComponent<MeshFilter>();
-            filter.sharedMesh = BuildSunMesh();
+            filter.sharedMesh = BuildSunDiscMesh(
+                SunCoreRadius, SunCoreColor, SunRimColor, SunMeshSegments);
 
             MeshRenderer renderer = sunGo.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = m_sunMaterial;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
+
+            // Two halo rings (core edge to SunHaloMiddleRadius, then
+            // to SunHaloOuterRadius) merged into ONE mesh on ONE
+            // renderer: the draw-call budget counts renderers, so the
+            // rings must never become separate halo renderers. Ring
+            // vertices are baked in the disc's local space and the
+            // instance transforms are identity, so useMatrices = true
+            // only applies those identity matrices.
+            Mesh ringNear = BuildSunHaloMesh(
+                SunCoreRadius, SunHaloMiddleRadius,
+                SunHalo1InnerAlpha, 0f, SunMeshSegments);
+            Mesh ringFar = BuildSunHaloMesh(
+                SunHaloMiddleRadius, SunHaloOuterRadius,
+                SunHalo2InnerAlpha, 0f, SunMeshSegments);
+            Mesh haloMesh = new Mesh { name = "SkyDressing_SunHaloMesh" };
+            haloMesh.CombineMeshes(new[]
+            {
+                new CombineInstance { mesh = ringNear },
+                new CombineInstance { mesh = ringFar },
+            }, true, true);
+            Object.Destroy(ringNear);
+            Object.Destroy(ringFar);
+
+            // The halo rides under the sun transform so the animator's
+            // billboard rotation carries both meshes together.
+            GameObject haloGo = new GameObject("SkyDressing_SunHalo");
+            haloGo.layer = GameLayers.Environment;
+            haloGo.transform.SetParent(sunGo.transform, false);
+
+            MeshFilter haloFilter = haloGo.AddComponent<MeshFilter>();
+            haloFilter.sharedMesh = haloMesh;
+
+            MeshRenderer haloRenderer = haloGo.AddComponent<MeshRenderer>();
+            haloRenderer.sharedMaterial = m_sunMaterial;
+            haloRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            haloRenderer.receiveShadows = false;
 
             return sunGo.transform;
         }
@@ -331,30 +375,110 @@ namespace WhackySlappy.Core
         }
 
         /// <summary>
-        /// One quad in the local XY plane, facing +Z. The animator
-        /// copies the camera rotation onto the renderers, so the disc
-        /// always faces the player.
+        /// The sun core: a triangle fan in the local XY plane, facing
+        /// +Z. One centre vertex coloured <paramref name="center"/>
+        /// and <paramref name="segments"/> rim vertices coloured
+        /// <paramref name="rim"/>, so the colour lerps centre-to-rim
+        /// across every triangle. The animator copies the camera
+        /// rotation onto the renderers, so the disc always faces the
+        /// player.
         /// </summary>
-        private static Mesh BuildSunMesh()
+        private static Mesh BuildSunDiscMesh(
+            float radius, Color center, Color rim, int segments)
         {
-            float half = SunQuadSize * 0.5f;
+            Vector3[] vertices = new Vector3[segments + 1];
+            Vector2[] uvs = new Vector2[segments + 1];
+            Color[] colors = new Color[segments + 1];
+            int[] triangles = new int[segments * 3];
+
+            // Vertex 0 is the centre; the fan winds counter-clockwise
+            // seen from +Z, the same convention as the old sun quad.
+            vertices[0] = Vector3.zero;
+            uvs[0] = new Vector2(0.5f, 0.5f);
+            colors[0] = center;
+            for (int i = 0; i < segments; i++)
+            {
+                float angle = 2f * Mathf.PI * i / segments;
+                float cos = Mathf.Cos(angle);
+                float sin = Mathf.Sin(angle);
+                int v = i + 1;
+                vertices[v] = new Vector3(cos * radius, sin * radius, 0f);
+                uvs[v] = new Vector2(0.5f + cos * 0.5f, 0.5f + sin * 0.5f);
+                colors[v] = rim;
+
+                int t = i * 3;
+                triangles[t] = 0;
+                triangles[t + 1] = v;
+                triangles[t + 2] = (i + 1) % segments + 1;
+            }
+
             Mesh mesh = new Mesh { name = "SkyDressing_SunMesh" };
-            mesh.vertices = new Vector3[]
+            mesh.vertices = vertices;
+            mesh.uv = uvs;
+            mesh.colors = colors;
+            mesh.triangles = triangles;
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>
+        /// One halo ring: a quad strip in the local XY plane, facing
+        /// +Z, from <paramref name="innerRadius"/> to
+        /// <paramref name="outerRadius"/>. Vertex colour is
+        /// SunHaloColor with the alpha falling from
+        /// <paramref name="innerAlpha"/> at the inner edge to
+        /// <paramref name="outerAlpha"/> at the outer edge, so the
+        /// ring fades out softly. BuildSun merges two of these rings
+        /// into a single mesh on a single renderer.
+        /// </summary>
+        private static Mesh BuildSunHaloMesh(
+            float innerRadius, float outerRadius,
+            float innerAlpha, float outerAlpha, int segments)
+        {
+            int vertexCount = (segments + 1) * 2;
+            Vector3[] vertices = new Vector3[vertexCount];
+            Vector2[] uvs = new Vector2[vertexCount];
+            Color[] colors = new Color[vertexCount];
+            int[] triangles = new int[segments * 6];
+
+            for (int i = 0; i <= segments; i++)
             {
-                new Vector3(-half, -half, 0f),
-                new Vector3(half, -half, 0f),
-                new Vector3(half, half, 0f),
-                new Vector3(-half, half, 0f),
-            };
-            mesh.uv = new Vector2[]
-            {
-                new Vector2(0f, 0f),
-                new Vector2(1f, 0f),
-                new Vector2(1f, 1f),
-                new Vector2(0f, 1f),
-            };
-            mesh.colors = SolidWhite(4);
-            mesh.triangles = new int[] { 0, 1, 2, 0, 2, 3 };
+                float angle = 2f * Mathf.PI * i / segments;
+                float cos = Mathf.Cos(angle);
+                float sin = Mathf.Sin(angle);
+                int inner = i * 2;
+                int outer = i * 2 + 1;
+
+                vertices[inner] =
+                    new Vector3(cos * innerRadius, sin * innerRadius, 0f);
+                vertices[outer] =
+                    new Vector3(cos * outerRadius, sin * outerRadius, 0f);
+                uvs[inner] = new Vector2(
+                    0.5f + cos * 0.5f * innerRadius / outerRadius,
+                    0.5f + sin * 0.5f * innerRadius / outerRadius);
+                uvs[outer] = new Vector2(0.5f + cos * 0.5f, 0.5f + sin * 0.5f);
+                colors[inner] = new Color(
+                    SunHaloColor.r, SunHaloColor.g, SunHaloColor.b, innerAlpha);
+                colors[outer] = new Color(
+                    SunHaloColor.r, SunHaloColor.g, SunHaloColor.b, outerAlpha);
+
+                if (i < segments)
+                {
+                    int t = i * 6;
+                    triangles[t] = inner;
+                    triangles[t + 1] = outer;
+                    triangles[t + 2] = outer + 2;
+                    triangles[t + 3] = inner;
+                    triangles[t + 4] = outer + 2;
+                    triangles[t + 5] = inner + 2;
+                }
+            }
+
+            Mesh mesh = new Mesh { name = "SkyDressing_SunHaloRingMesh" };
+            mesh.vertices = vertices;
+            mesh.uv = uvs;
+            mesh.colors = colors;
+            mesh.triangles = triangles;
             mesh.RecalculateBounds();
             return mesh;
         }
@@ -494,47 +618,6 @@ namespace WhackySlappy.Core
         }
 
         /// <summary>
-        /// Radial sun sprite: warm-cream disc with a slightly darker
-        /// rim plus two stacked halo rings, straight alpha (the shader
-        /// premultiplies it). Generated in code, no texture asset.
-        /// </summary>
-        private static Texture2D MakeSunTexture()
-        {
-            const int size = 256;
-            Texture2D tex = new Texture2D(size, size);
-            Color[] pixels = new Color[size * size];
-
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    float u = (x + 0.5f) / size * 2f - 1f;
-                    float v = (y + 0.5f) / size * 2f - 1f;
-                    float r = Mathf.Sqrt(u * u + v * v);
-
-                    float coreA = 1f - Mathf.SmoothStep(SunCoreInner, SunRimOuter, r);
-                    float rimMix = Mathf.SmoothStep(SunRimInner, SunRimOuter, r);
-                    float d1 = (r - Ring1Center) / Ring1Width;
-                    float d2 = (r - Ring2Center) / Ring2Width;
-                    float haloA = Mathf.Clamp01(
-                        Ring1Peak * Mathf.Exp(-d1 * d1)
-                        + Ring2Peak * Mathf.Exp(-d2 * d2));
-
-                    float a = coreA + haloA * (1f - coreA);
-                    Color core = Color.Lerp(SunCoreColor, SunRimColor, rimMix);
-                    Color rgb = a > 0.0001f
-                        ? (core * coreA + SunHaloColor * (haloA * (1f - coreA))) / a
-                        : Color.clear;
-                    pixels[y * size + x] = new Color(rgb.r, rgb.g, rgb.b, a);
-                }
-            }
-
-            tex.SetPixels(pixels);
-            tex.Apply();
-            return tex;
-        }
-
-        /// <summary>
         /// One soft cloud blob: flat cartoon white on top fading to
         /// pale blue underneath, soft alpha edge, straight alpha.
         /// </summary>
@@ -613,13 +696,16 @@ namespace WhackySlappy.Core
                 return false;
             }
 
-            m_sunTexture = MakeSunTexture();
             m_cloudTexture = MakeCloudTexture();
             m_moteTexture = MakeMoteTexture();
 
+            // The sun materials carry no texture: vertex colours hold
+            // all colour and alpha, and the white texture keeps the
+            // shader multiply neutral, so nothing depends on a radial
+            // texture taking effect.
             m_sunMaterial = new Material(shader)
             {
-                mainTexture = m_sunTexture,
+                mainTexture = Texture2D.whiteTexture,
                 color = Color.white,
             };
             m_cloudMaterialBase = new Material(shader)
