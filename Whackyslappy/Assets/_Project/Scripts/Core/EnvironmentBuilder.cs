@@ -44,11 +44,14 @@ namespace WhackySlappy.Core
         private static readonly Color AmbientEquator = new Color(0.60f, 0.61f, 0.60f);
         private static readonly Color AmbientGround = new Color(0.46f, 0.49f, 0.52f);
         private static readonly Color SunColor = new Color(1.0f, 0.92f, 0.80f);
-        private static readonly Color GrassLightGreen = new Color(0.45f, 0.70f, 0.30f);
-        private static readonly Color GrassDarkGreen = new Color(0.38f, 0.62f, 0.26f);
-        private static readonly Color FleckLight = new Color(0.55f, 0.78f, 0.35f);
-        private static readonly Color FleckDark = new Color(0.30f, 0.50f, 0.22f);
-        private static readonly Color MeadowColor = new Color(0.36f, 0.58f, 0.26f);
+        // V9 warm pass: turf bands, flecks and the meadow plane move a
+        // little warmer and yellower so the field reads as sunlit
+        // meadow instead of flat mid-green (VISUAL_PASS V9 turf).
+        private static readonly Color GrassLightGreen = new Color(0.48f, 0.70f, 0.28f);
+        private static readonly Color GrassDarkGreen = new Color(0.42f, 0.64f, 0.24f);
+        private static readonly Color FleckLight = new Color(0.60f, 0.80f, 0.32f);
+        private static readonly Color FleckDark = new Color(0.36f, 0.54f, 0.20f);
+        private static readonly Color MeadowColor = new Color(0.42f, 0.62f, 0.24f);
         private static readonly Color PathColor = new Color(0.60f, 0.45f, 0.28f);
         // Spawn-house palette (Phase 3): a shack just outside the south
         // arena edge that NPCs walk out of. The door panel is almost pure
@@ -89,10 +92,29 @@ namespace WhackySlappy.Core
         // mowing bands baked two-per-tile are about 4 m wide in world space.
         private const float GrassTileWorldSize = 8f;
 
+        // V9 field patches: six large, very soft colour patches on the
+        // arena floor so the field never reads as one flat green. Each
+        // patch is a squashed cylinder (the ParkHorizon MeadowPatch
+        // pattern); the CombineInto call in Build merges all six into
+        // ONE mesh with ONE material: 1 draw call total. The slab is
+        // 4 cm tall and centred on the floor top (y = 0): top face at
+        // +0.02, bottom face at -0.02 buried in the floor. No face is
+        // coplanar with the floor top, so nothing z-fights.
+        private const int FieldPatchCount = 6;
+        private const float FieldPatchMinR = 6f;
+        private const float FieldPatchMaxR = 9f;
+        private const float FieldPatchY = 0f;            // slab centre = floor top
+        private const float FieldPatchThick = 0.04f;     // world slab height
+        private const float FieldPatchEdgeMargin = 0.5f; // whole disc stays inside the floor
+        private const int FieldPatchSeed = 20261209;
+        // Slightly lighter and warmer than the light mow band
+        // (0.48, 0.70, 0.28): soft sun-bleached turf, low contrast.
+        private static readonly Color FieldPatchColor = new Color(0.53f, 0.74f, 0.29f);
+
         /// <summary>
         /// Applies sky, ambient and fog settings, and adds the grass floor
-        /// look, the meadow ground plane, a path border, the NPC spawn
-        /// house and the horizon under arenaRoot.
+        /// look, the meadow ground plane, a path border, the soft field
+        /// patches, the NPC spawn house and the horizon under arenaRoot.
         /// </summary>
         public static void Build(GameObject arenaRoot)
         {
@@ -102,6 +124,7 @@ namespace WhackySlappy.Core
             ApplyFloorLook(arenaRoot);
             CreateGroundPlane(arenaRoot);
             CreatePathBorder(arenaRoot);
+            CreateFieldPatches(arenaRoot);
             GrassTufts.Build(arenaRoot, GraphicsQuality.Level);
             ArenaProps.Build(arenaRoot);
             ArenaDressing.Build(arenaRoot);
@@ -115,6 +138,11 @@ namespace WhackySlappy.Core
             // Phase 3a: batching is off, so merge same-colour props into
             // chunks once every builder above has run; grass is already chunked.
             CombineInto(arenaRoot, "PathBorder", true, "PathStrip_");
+            // The six field patches share one colour, so this merges
+            // them into ONE chunk with ONE material: 1 draw call total.
+            // The "_" prefix keeps the merged chunk ("FieldPatches_
+            // Chunk0") from re-matching on a second Build call.
+            CombineInto(arenaRoot, "FieldPatches", false, "FieldPatch_");
             CombineInto(arenaRoot, "ArenaProps", false,
                 "FencePost", "FenceRail", "FlowerStem", "Flower_");
             CombineInto(arenaRoot, "ArenaProps", true, "Tree_");
@@ -378,6 +406,74 @@ namespace WhackySlappy.Core
 
                 if (pathMat != null)
                     strip.GetComponent<MeshRenderer>().material = pathMat;
+            }
+        }
+
+        /// <summary>
+        /// V9: six large, very soft colour patches on the arena floor so
+        /// the field never reads as one flat green. Each patch is a
+        /// squashed cylinder (the ParkHorizon MeadowPatch pattern) on a
+        /// seeded spread around the arena centre. Visual only: colliders
+        /// are destroyed, shadows stay off, and the whole disc is kept
+        /// inside the arena square. Build merges the six into ONE mesh
+        /// with ONE material (1 draw call) via CombineInto.
+        /// </summary>
+        private static void CreateFieldPatches(GameObject arenaRoot)
+        {
+            if (arenaRoot == null)
+                return;
+            if (arenaRoot.transform.Find("FieldPatches") != null)
+                return;
+
+            var patches = new GameObject("FieldPatches");
+            patches.transform.SetParent(arenaRoot.transform, false);
+
+            // One material instance for all six discs; CombineInto
+            // buckets them by colour into a single merged chunk.
+            Material patchMat = DefaultLitMaterial.Create();
+            if (patchMat != null)
+                patchMat.color = FieldPatchColor;
+
+            var rng = new System.Random(FieldPatchSeed);
+            float half = GameBootstrap.FloorHalf;
+
+            for (int i = 0; i < FieldPatchCount; i++)
+            {
+                // Even angular spread pushed out from the centre with
+                // seeded jitter, so the patches cover the whole field
+                // instead of clustering on one axis.
+                float angle = i * (Mathf.PI * 2f / FieldPatchCount)
+                    + (float)(rng.NextDouble() - 0.5) * 0.6f;
+                float dist = Mathf.Lerp(4f, 11f, (float)rng.NextDouble());
+                float r = Mathf.Lerp(FieldPatchMinR, FieldPatchMaxR,
+                    (float)rng.NextDouble());
+                float cx = Mathf.Cos(angle) * dist;
+                float cz = Mathf.Sin(angle) * dist;
+
+                // Clamp against the arena SQUARE (rule: max(|x|,|z|)
+                // plus radius plus margin), never one axis alone: the
+                // whole disc stays on the floor, off the path border.
+                float limit = half - FieldPatchEdgeMargin - r;
+                cx = Mathf.Clamp(cx, -limit, limit);
+                cz = Mathf.Clamp(cz, -limit, limit);
+
+                var patch = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                patch.name = "FieldPatch_" + i;
+                patch.transform.SetParent(patches.transform, false);
+                patch.transform.position = new Vector3(cx, FieldPatchY, cz);
+                // Native cylinder is 2 m tall, so scale.y is half the
+                // world height: the slab spans y -0.02 .. +0.02 around
+                // the floor top (y = 0); the buried half is hidden by
+                // the floor and no face is coplanar with it.
+                patch.transform.localScale = new Vector3(
+                    r * 2f, FieldPatchThick * 0.5f, r * 2f);
+
+                var patchCollider = patch.GetComponent<Collider>();
+                if (patchCollider != null)
+                    Object.DestroyImmediate(patchCollider);
+
+                if (patchMat != null)
+                    patch.GetComponent<MeshRenderer>().sharedMaterial = patchMat;
             }
         }
 

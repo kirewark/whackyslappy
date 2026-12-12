@@ -20,27 +20,30 @@ namespace WhackySlappy.Core
         private const int Seed = 20261125;
         private const int ChunksPerSide = 4;        // 16 chunk renderers
 
-        // Blade budgets per tier. High is about 20000 blades; each blade
-        // is 6 triangles (3 front + 3 reversed), so the High tier lands
-        // at about 120k triangles over 16 draw calls.
-        private const int BladesHigh = 20000;
+        // Blade budgets per tier. High is about 12000 blades (V9: fewer
+        // and shorter so the warm ground shows through); each blade is
+        // 6 triangles (3 front + 3 reversed), so the High tier lands at
+        // about 72k triangles over 16 draw calls.
+        private const int BladesHigh = 12000;
         private const int BladesLow = 6000;
 
         private const int BladesPerTuftMin = 5;
         private const int BladesPerTuftMax = 7;     // inclusive
-        private const float BladeWidthMin = 0.04f;  // ~0.05 m base width
-        private const float BladeWidthMax = 0.06f;
-        private const float BladeHeightMin = 0.12f;
-        private const float BladeHeightMax = 0.30f;
+        // V9: wider and shorter than the old 0.04-0.06 m x 0.12-0.30 m
+        // spikes, so tufts read as soft clumps instead of dark grass.
+        private const float BladeWidthMin = 0.05f;
+        private const float BladeWidthMax = 0.07f;
+        private const float BladeHeightMin = 0.10f;
+        private const float BladeHeightMax = 0.22f;
         private const float EdgeInset = 0.5f;       // tufts stay inside +-19.5 m
         private const float TuftJitter = 0.08f;     // blade root offset in a tuft
-        private const float LeanMaxRad = 0.17f;     // ~10 deg random lean
+        private const float LeanMaxRad = 0.24f;     // ~14 deg, softer lay
         private const float BaseY = -0.012f;        // blade roots under the floor
 
-        // Gradient (dark green base to light yellow-green tip). Kept in
-        // the same cartoon range as EnvironmentBuilder's floor greens.
-        private static readonly Color GradientBase = new Color(0.16f, 0.32f, 0.10f);
-        private static readonly Color GradientTip = new Color(0.62f, 0.78f, 0.28f);
+        // V9: lighter, warmer gradient (was 0.16/0.32/0.10 to
+        // 0.62/0.78/0.28) so the carpet no longer darkens the ground.
+        private static readonly Color GradientBase = new Color(0.24f, 0.42f, 0.12f);
+        private static readonly Color GradientTip = new Color(0.68f, 0.86f, 0.34f);
 
         /// <summary>
         /// Total blade count for a tier (0 for Off). Public so the
