@@ -34,27 +34,45 @@ namespace WhackySlappy.NPC
 
     /// <summary>
     /// One tick of world facts, gathered by the controller. A readonly
-    /// struct so Tick can take it 'in' with no boxing. Neighbours may be
-    /// null (no separation); the brain only reads the list.
+    /// struct passed by 'in' to Tick: no copying, no mutation after
+    /// construction. Neighbours may be null (no separation); the brain
+    /// only reads the list.
     /// </summary>
     public readonly struct NpcBrainInput
     {
-        public Vector3 Self;
-        public Vector3 SelfForward;
-        public Vector3 Player;
-        public Vector3 PlayerForward;
+        public readonly Vector3 Self;
+        public readonly Vector3 SelfForward;
+        public readonly Vector3 Player;
+        public readonly Vector3 PlayerForward;
         /// <summary>Horizontal distance Self -> Player. The controller
         /// already measures it; the brain does not recompute it.</summary>
-        public float Distance;
+        public readonly float Distance;
         /// <summary>False when there is no player to chase.</summary>
-        public bool IsPlayerVisible;
-        public bool IsDead;
+        public readonly bool IsPlayerVisible;
+        public readonly bool IsDead;
         /// <summary>True while a strike phase is running: the brain
         /// stands still in Strike instead of chasing.</summary>
-        public bool IsStriking;
+        public readonly bool IsStriking;
         /// <summary>Positions of the other live squad members (a reused
         /// list is fine; no per-tick allocations). May be null.</summary>
-        public IReadOnlyList<Vector3> Neighbours;
+        public readonly IReadOnlyList<Vector3> Neighbours;
+
+        public NpcBrainInput(
+            Vector3 self, Vector3 selfForward,
+            Vector3 player, Vector3 playerForward,
+            float distance, bool isPlayerVisible, bool isDead,
+            bool isStriking, IReadOnlyList<Vector3> neighbours)
+        {
+            Self = self;
+            SelfForward = selfForward;
+            Player = player;
+            PlayerForward = playerForward;
+            Distance = distance;
+            IsPlayerVisible = isPlayerVisible;
+            IsDead = isDead;
+            IsStriking = isStriking;
+            Neighbours = neighbours;
+        }
     }
 
     /// <summary>

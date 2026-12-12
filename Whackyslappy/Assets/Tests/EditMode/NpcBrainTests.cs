@@ -56,18 +56,16 @@ namespace WhackySlappy.Tests.EditMode
                 playerForward = Vector3.forward;
             Vector3 flat = player - self;
             flat.y = 0f;
-            return new NpcBrainInput
-            {
-                Self = self,
-                SelfForward = Vector3.forward,
-                Player = player,
-                PlayerForward = playerForward,
-                Distance = flat.magnitude,
-                IsPlayerVisible = visible,
-                IsDead = dead,
-                IsStriking = striking,
-                Neighbours = neighbours,
-            };
+            return new NpcBrainInput(
+                self,
+                Vector3.forward,
+                player,
+                playerForward,
+                flat.magnitude,
+                visible,
+                dead,
+                striking,
+                neighbours);
         }
 
         [Test]

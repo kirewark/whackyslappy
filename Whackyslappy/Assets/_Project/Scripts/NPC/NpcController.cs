@@ -1536,18 +1536,16 @@ namespace WhackySlappy.NPC
             }
 
             bool hasPlayer = player != null;
-            NpcBrainInput input = new NpcBrainInput
-            {
-                Self = transform.position,
-                SelfForward = transform.forward,
-                Player = hasPlayer ? player.position : transform.position,
-                PlayerForward = hasPlayer ? player.forward : transform.forward,
-                Distance = flatDistance,
-                IsPlayerVisible = hasPlayer,
-                IsDead = m_isDead,
-                IsStriking = m_strike.Phase != NpcStrikePhase.Idle,
-                Neighbours = m_neighbourPositions,
-            };
+            NpcBrainInput input = new NpcBrainInput(
+                transform.position,
+                transform.forward,
+                hasPlayer ? player.position : transform.position,
+                hasPlayer ? player.forward : transform.forward,
+                flatDistance,
+                hasPlayer,
+                m_isDead,
+                m_strike.Phase != NpcStrikePhase.Idle,
+                m_neighbourPositions);
             m_brainAi.Tick(in input, dt);
         }
 
