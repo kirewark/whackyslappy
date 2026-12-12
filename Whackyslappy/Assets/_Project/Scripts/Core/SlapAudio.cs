@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -20,7 +21,10 @@ namespace WhackySlappy.Core
     /// </summary>
     public class SlapAudio : MonoBehaviour
     {
-        /// <summary>Which procedural clip the static Play overloads bake and play.</summary>
+        /// <summary>Which clip the static Play overloads bake and play.
+        /// SweepWhoosh is not baked: it plays a real Sweep_Whoosh_* clip
+        /// from the sound bank and falls back to the baked Whoosh when
+        /// the bank holds no sweep clips.</summary>
         public enum SoundKind
         {
             Slap,
@@ -30,6 +34,7 @@ namespace WhackySlappy.Core
             Honk,
             SlideWhistle,
             Whoosh,
+            SweepWhoosh,
         }
 
         [Header("Slap Sound Generation")]
@@ -57,6 +62,14 @@ namespace WhackySlappy.Core
         [SerializeField] private float m_realClipMinPitch = 0.92f;
         [SerializeField] private float m_realClipMaxPitch = 1.08f;
         [SerializeField] private float m_realClipVolumeFloor = 0.35f;
+
+        [Header("Leg Sweep Whoosh (SoundBank)")]
+        // Real Sweep_Whoosh_* clips for SoundKind.SweepWhoosh, played by
+        // LegSweep. When empty, Awake pulls them from the sound bank and
+        // keeps them out of the slap pools. Pitch varies per play.
+        [SerializeField] private AudioClip[] m_sweepWhooshClips;
+        [SerializeField] private float m_sweepWhooshMinPitch = 0.95f;
+        [SerializeField] private float m_sweepWhooshMaxPitch = 1.08f;
 
         [Header("NPC Yelp Limiter (retunes NpcVoice)")]
         // Root cause 3: NpcVoice dropped ouches in pile-ons. NpcVoice is
@@ -111,13 +124,21 @@ namespace WhackySlappy.Core
         private static float s_realClipMinPitch = 0.92f;
         private static float s_realClipMaxPitch = 1.08f;
         private static float s_realClipVolumeFloor = 0.35f;
+        // Sweep_Whoosh real clips (bank-resolved) and the index last
+        // played, so a quick double sweep never repeats the same clip.
+        private static AudioClip[] s_sweepWhooshClips;
+        private static int s_sweepWhooshLast = -1;
+        private static float s_sweepWhooshMinPitch = 0.95f;
+        private static float s_sweepWhooshMaxPitch = 1.08f;
         private static float s_minDistance = 1.5f;
         private static float s_maxDistance = 28f;
 
         private const float TwoPi = 2f * Mathf.PI;
 
-        // One baked clip per SoundKind, generated lazily on first use.
-        private static readonly AudioClip[] s_clips = new AudioClip[(int)SoundKind.Whoosh + 1];
+        // One clip slot per SoundKind, baked lazily on first use. The
+        // SweepWhoosh slot stays null: that kind plays a real bank clip
+        // instead (see PlaySweepWhoosh).
+        private static readonly AudioClip[] s_clips = new AudioClip[(int)SoundKind.SweepWhoosh + 1];
 
         // Kinds eligible to layer on top of a slap hit.
         private static readonly SoundKind[] s_sillyKinds =
@@ -198,6 +219,8 @@ namespace WhackySlappy.Core
             s_rolloffCurve = null;
             s_slapLight = null;
             s_slapHard = null;
+            s_sweepWhooshClips = null;
+            s_sweepWhooshLast = -1;
             s_slapLast[0] = s_slapLast[1] = -1;
             s_slapBags[0] = s_slapBags[1] = null;
             s_slapBagCursors[0] = s_slapBagCursors[1] = 0;
@@ -504,6 +527,66 @@ namespace WhackySlappy.Core
             }
         }
 
+        // Resolves the Sweep_Whoosh clips for SoundKind.SweepWhoosh.
+        // The bank builder files every Audio/Slap clip into SlapLight,
+        // so the sweep clips are pulled out of the resolved slap pools
+        // here and cached on their own; without this a slap would
+        // randomly play a whoosh. Inspector override wins when set.
+        private void FillSweepWhooshClips()
+        {
+            if (m_sweepWhooshClips != null && m_sweepWhooshClips.Length > 0)
+            {
+                s_sweepWhooshClips = m_sweepWhooshClips;
+                return;
+            }
+
+            List<AudioClip> sweeps = new List<AudioClip>();
+            s_slapLight = SplitSweepClips(s_slapLight, sweeps);
+            s_slapHard = SplitSweepClips(s_slapHard, sweeps);
+            if (sweeps.Count > 0) s_sweepWhooshClips = sweeps.ToArray();
+        }
+
+        // Lazy bank load for Play calls that run before any SlapAudio
+        // instance exists (same discipline as EnsureClipForKind). Never
+        // mutates the bank asset; only copies matching clip references.
+        private static void EnsureSweepWhooshClips()
+        {
+            if (s_sweepWhooshClips != null && s_sweepWhooshClips.Length > 0) return;
+
+            SoundBank bank = SoundBank.Load();
+            if (bank == null) return;
+
+            List<AudioClip> sweeps = new List<AudioClip>();
+            SplitSweepClips(bank.SlapLight, sweeps);
+            SplitSweepClips(bank.SlapHard, sweeps);
+            if (sweeps.Count > 0) s_sweepWhooshClips = sweeps.ToArray();
+        }
+
+        // Moves every clip whose name starts with Sweep_Whoosh out of
+        // pool into sweepOut and returns the remaining clips. The name
+        // prefix is stable: tools/gen_sweep_wav.py writes the files and
+        // the bank builder keeps the names.
+        private static AudioClip[] SplitSweepClips(AudioClip[] pool, List<AudioClip> sweepOut)
+        {
+            if (pool == null || pool.Length == 0) return pool;
+
+            List<AudioClip> kept = new List<AudioClip>(pool.Length);
+            for (int i = 0; i < pool.Length; i++)
+            {
+                AudioClip clip = pool[i];
+                if (clip != null &&
+                    clip.name.StartsWith("Sweep_Whoosh", StringComparison.Ordinal))
+                {
+                    sweepOut.Add(clip);
+                }
+                else
+                {
+                    kept.Add(clip);
+                }
+            }
+            return kept.ToArray();
+        }
+
         /// <summary>
         /// Play any kit sound at the given world position with pitch
         /// randomised per play and volume scaled by strength. The clip is
@@ -521,6 +604,13 @@ namespace WhackySlappy.Core
         public static void Play(SoundKind kind, Vector3 position, float strength,
             Transform follow = null, Vector3 followOffset = default)
         {
+            // SweepWhoosh plays a real bank clip, not a baked one.
+            if (kind == SoundKind.SweepWhoosh)
+            {
+                PlaySweepWhoosh(position, strength, follow, followOffset);
+                return;
+            }
+
             EnsureClipForKind(kind);
 
             AudioClip clip = s_clips[(int)kind];
@@ -536,6 +626,49 @@ namespace WhackySlappy.Core
             source.clip = clip;
             source.volume = strength;
             source.pitch = Random.Range(pitchMin, pitchMax);
+            source.spatialBlend = 1f;
+            source.Play();
+            TrackFollow(source, follow, followOffset);
+        }
+
+        // Plays one of the real Sweep_Whoosh clips (bank-resolved, see
+        // FillSweepWhooshClips) with pitch varied per play. Picks a
+        // random clip and skips the one just played, so a quick double
+        // sweep alternates. Falls back to the procedural Whoosh when
+        // the bank holds no sweep clips, so the sweep is never silent.
+        private static void PlaySweepWhoosh(Vector3 position, float strength,
+            Transform follow, Vector3 followOffset)
+        {
+            EnsureSweepWhooshClips();
+            AudioClip[] clips = s_sweepWhooshClips;
+            if (clips == null || clips.Length == 0)
+            {
+                Play(SoundKind.Whoosh, position, strength, follow, followOffset);
+                return;
+            }
+
+            int index = Random.Range(0, clips.Length);
+            if (clips.Length > 1 && index == s_sweepWhooshLast)
+            {
+                // Uniform pick among the clips that are not the last one.
+                index = (index + 1 + Random.Range(0, clips.Length - 1)) % clips.Length;
+            }
+
+            AudioClip clip = clips[index];
+            if (clip == null)
+            {
+                Play(SoundKind.Whoosh, position, strength, follow, followOffset);
+                return;
+            }
+            s_sweepWhooshLast = index;
+
+            AudioSource source = GetPooledSource();
+            if (source == null) return;
+
+            source.transform.position = position;
+            source.clip = clip;
+            source.volume = strength;
+            source.pitch = Random.Range(s_sweepWhooshMinPitch, s_sweepWhooshMaxPitch);
             source.spatialBlend = 1f;
             source.Play();
             TrackFollow(source, follow, followOffset);
@@ -767,12 +900,17 @@ namespace WhackySlappy.Core
             s_realClipMinPitch = m_realClipMinPitch;
             s_realClipMaxPitch = m_realClipMaxPitch;
             s_realClipVolumeFloor = m_realClipVolumeFloor;
+            s_sweepWhooshMinPitch = m_sweepWhooshMinPitch;
+            s_sweepWhooshMaxPitch = m_sweepWhooshMaxPitch;
             s_minDistance = m_minDistance;
             s_maxDistance = m_maxDistance;
             s_sillyLayerWithRealClips = m_sillyLayerWithRealClips;
             NpcVoice.MinGapPerNpc = m_yelpMinGapSeconds;
             NpcVoice.MaxYelpsPerWindow = m_maxYelpsPerSecond;
             FillRealSlapClips();
+            // Pull the Sweep_Whoosh clips out of the slap pools before
+            // the no-repeat bags are built from them.
+            FillSweepWhooshClips();
             BuildSlapBags();
 
 #if UNITY_WEBGL && !UNITY_EDITOR
