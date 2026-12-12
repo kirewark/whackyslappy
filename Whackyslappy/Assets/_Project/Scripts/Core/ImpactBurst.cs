@@ -54,11 +54,11 @@ namespace WhackySlappy.Core
         private const float RingHoldEnd = 0.22f;
         private const float RingShrinkEnd = 0.30f;
         // The ring mesh keeps outer radius 0.5 (diameter 1 m), so a
-        // localScale of d is a d-metre-wide ring; 1.80 gives a ring of
-        // 0.90 m radius. The star mesh's outer radius is now 0.25, so
+        // localScale of d is a d-metre-wide ring; 0.90 gives a ring of
+        // 0.45 m radius. The star mesh's outer radius is now 0.25, so
         // the same d gives a 0.5d-metre star.
         private const float RingStartDiameter = 0.15f;
-        private const float RingFullDiameter = 1.80f;
+        private const float RingFullDiameter = 0.90f;
 
         // Dust falls below the hit point (dirt kicked up, not more
         // stars); the sizes are sphere-primitive scales, so they are
