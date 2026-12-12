@@ -94,10 +94,19 @@ namespace WhackySlappy.Core
         // Null/empty means fall back to the procedural Slap clip.
         private static AudioClip[] s_slapLight;
         private static AudioClip[] s_slapHard;
-        // Last picked index per slap pool ([0] light, [1] hard) so the
-        // same SlapLight/SlapHard clip never plays back-to-back when the
-        // pool holds more than one clip (same pattern as NpcVoice).
+        // Clip index last played from each pool ([0] light, [1] hard).
+        // Only the bag refill guard reads it, so a fresh bag never
+        // opens with a back-to-back repeat (same pattern as NpcVoice).
         private static readonly int[] s_slapLast = { -1, -1 };
+        // Shuffled-bag selection (replaces the old "uniform pick, skip
+        // the last clip" picker): each pool owns a permutation of its
+        // non-null clip indices plus a cursor, so every clip plays
+        // exactly once per bag before any can repeat. Bags are built
+        // when the clip arrays are final (BuildSlapBags from Awake) and
+        // refilled - one int[] - only when the cursor runs out, never
+        // per hit.
+        private static readonly int[][] s_slapBags = new int[2][];
+        private static readonly int[] s_slapBagCursors = new int[2];
         private static bool s_sillyLayerWithRealClips;
         private static float s_realClipMinPitch = 0.92f;
         private static float s_realClipMaxPitch = 1.08f;
@@ -151,6 +160,32 @@ namespace WhackySlappy.Core
         private static bool s_audioDebug;
 #endif
 
+        // ---- ?audio=1 clip-variety counter ------------------------------
+        // Same URL plumbing as FpsCounter's ?fps=1 and the ?audiodebug=1
+        // gate above (WebGL player only, read once in Awake, key matched
+        // case-insensitively by GraphicsQuality.QueryValue). While on,
+        // one console line every 5 s reports per pool - 0 slap light,
+        // 1 slap hard, 2-4 ouch low/mid/high - the plays since the last
+        // line, the total plays and the distinct clips used in the
+        // window, plus one boot line with the SoundBank status and the
+        // pool sizes. Nothing logs per hit and nothing at all when the
+        // param is absent. The bookkeeping itself is plain statics so
+        // NpcVoice can report through NoteOuchPlay without its own
+        // #if guards; it costs one branch while off.
+        private const int StatPoolCount = 5;
+        private const float StatLogInterval = 5f;
+        private static readonly string[] StatPoolNames =
+        {
+            "slapLight", "slapHard", "ouchLow", "ouchMid", "ouchHigh",
+        };
+        private static bool s_audioStatsRead;
+        private static bool s_audioStatsEnabled;
+        private static float s_audioStatTimer = StatLogInterval;
+        private static readonly int[] s_statWindowPlays = new int[StatPoolCount];
+        private static readonly int[] s_statTotalPlays = new int[StatPoolCount];
+        private static readonly int[] s_statWindowDistinct = new int[StatPoolCount];
+        private static readonly bool[][] s_statSeen = new bool[StatPoolCount][];
+
         // Clears cached Unity objects on every domain reload: pool sources
         // and baked clips are destroyed with the previous play session but
         // the statics survive, leaving missing-reference entries (same
@@ -164,11 +199,103 @@ namespace WhackySlappy.Core
             s_slapLight = null;
             s_slapHard = null;
             s_slapLast[0] = s_slapLast[1] = -1;
+            s_slapBags[0] = s_slapBags[1] = null;
+            s_slapBagCursors[0] = s_slapBagCursors[1] = 0;
+            s_audioStatsRead = false;
+            s_audioStatsEnabled = false;
+            s_audioStatTimer = StatLogInterval;
+            System.Array.Clear(s_statWindowPlays, 0, StatPoolCount);
+            System.Array.Clear(s_statTotalPlays, 0, StatPoolCount);
+            System.Array.Clear(s_statWindowDistinct, 0, StatPoolCount);
+            System.Array.Clear(s_statSeen, 0, StatPoolCount);
             s_sillyLayerWithRealClips = false;
             for (int i = 0; i < s_clips.Length; i++)
             {
                 s_clips[i] = null;
             }
+        }
+
+        // ---- ?audio=1 counter methods -----------------------------------
+
+        // Records one real-clip play. Pool ids: 0 slap light, 1 slap
+        // hard, 2-4 ouch low/mid/high. Costs a single branch while the
+        // counter is off; the per-pool seen mask is allocated once on
+        // the pool's first play, never per hit.
+        private static void NoteStatPlay(int pool, int clipIndex, int poolSize)
+        {
+            if (!s_audioStatsEnabled) return;
+            if (pool < 0 || pool >= StatPoolCount) return;
+
+            s_statWindowPlays[pool]++;
+            s_statTotalPlays[pool]++;
+
+            bool[] seen = s_statSeen[pool];
+            if (seen == null)
+            {
+                // First play ever from this pool: build the mask now.
+                // No earlier play exists, so the window's distinct
+                // count starts clean here.
+                seen = new bool[Mathf.Max(1, poolSize)];
+                s_statSeen[pool] = seen;
+            }
+            if (clipIndex >= 0 && clipIndex < seen.Length && !seen[clipIndex])
+            {
+                seen[clipIndex] = true;
+                s_statWindowDistinct[pool]++;
+            }
+        }
+
+        // NpcVoice entry point: records one ouch play. Tier 0/1/2 maps
+        // to counter pools 2/3/4 (low/mid/high).
+        internal static void NoteOuchPlay(int tier, int clipIndex, int poolSize)
+        {
+            NoteStatPlay(2 + tier, clipIndex, poolSize);
+        }
+
+        // The one 5 s line: per pool, the plays since the last line,
+        // the total plays and the distinct clips used in the window.
+        // With a shuffled bag, distinct equals the pool size once the
+        // window holds at least that many plays - that equality is
+        // what proves the fix. Resets the window afterwards.
+        private static void LogAudioStats()
+        {
+            string line = "[Audio] 5s:";
+            for (int i = 0; i < StatPoolCount; i++)
+            {
+                line += " " + StatPoolNames[i] + " +" + s_statWindowPlays[i]
+                    + " (" + s_statTotalPlays[i] + " tot, "
+                    + s_statWindowDistinct[i] + " distinct)";
+                if (i < StatPoolCount - 1) line += " |";
+            }
+            Debug.Log(line);
+
+            for (int i = 0; i < StatPoolCount; i++)
+            {
+                s_statWindowPlays[i] = 0;
+                s_statWindowDistinct[i] = 0;
+                if (s_statSeen[i] != null)
+                {
+                    System.Array.Clear(s_statSeen[i], 0, s_statSeen[i].Length);
+                }
+            }
+        }
+
+        // The one-time boot line: whether the SoundBank was found and
+        // how many clips each pool holds. Called from Awake after
+        // FillRealSlapClips; GetOuchTierCounts forces NpcVoice's lazy
+        // bank load, so it can never fire before the bank is resolved.
+        private static void LogAudioStatsBoot()
+        {
+            SoundBank bank = SoundBank.Load();
+            int low;
+            int mid;
+            int high;
+            NpcVoice.GetOuchTierCounts(out low, out mid, out high);
+            Debug.Log("[Audio] boot: SoundBank " +
+                (bank != null ? "found" : "MISSING") +
+                " | slapLight=" + (s_slapLight != null ? s_slapLight.Length : 0) +
+                " slapHard=" + (s_slapHard != null ? s_slapHard.Length : 0) +
+                " ouchLow=" + low + " ouchMid=" + mid + " ouchHigh=" + high);
         }
 
         /// <summary>
@@ -208,17 +335,18 @@ namespace WhackySlappy.Core
         // Plays a real slap clip when one is available: strength >= 0.6
         // picks from the hard set, else the light set; an empty set falls
         // back to the other set, and only if both are empty do we use the
-        // procedural Slap clip. No per-hit allocation; a pool never
-        // repeats its previous clip back-to-back when it holds more than
-        // one clip.
+        // procedural Slap clip. No per-hit allocation: the pick walks the
+        // pool's shuffled bag (s_slapBags), and a bag is refilled - one
+        // int[] - only when the whole pool has been played.
         private static void PlaySlapClipOrFallback(Vector3 position, float strength)
         {
             bool hard = strength >= 0.6f;
             AudioClip[] primary = hard ? s_slapHard : s_slapLight;
             AudioClip[] backup = hard ? s_slapLight : s_slapHard;
-            AudioClip realClip = PickRealClip(primary, hard ? 1 : 0);
-            if (realClip == null) realClip = PickRealClip(backup, hard ? 0 : 1);
-            if (realClip == null)
+
+            // Check availability before picking so a request dropped at
+            // the voice cap below cannot consume a bag slot.
+            if (!HasAnyClip(primary) && !HasAnyClip(backup))
             {
                 Play(SoundKind.Slap, position, strength);
                 return;
@@ -227,63 +355,115 @@ namespace WhackySlappy.Core
             AudioSource source = GetPooledSource();
             if (source == null) return;
 
+            int primarySlot = hard ? 1 : 0;
+            AudioClip[] used = primary;
+            int usedSlot = primarySlot;
+            int usedIndex = PickSlapClipIndex(primary, primarySlot);
+            if (usedIndex < 0)
+            {
+                used = backup;
+                usedSlot = 1 - primarySlot;
+                usedIndex = PickSlapClipIndex(backup, usedSlot);
+            }
+            if (usedIndex < 0)
+            {
+                // Both sets hold only null holes after all: stay on the
+                // procedural clip (Play re-acquires the free source).
+                Play(SoundKind.Slap, position, strength);
+                return;
+            }
+
             source.transform.position = position;
-            source.clip = realClip;
+            source.clip = used[usedIndex];
             // Keep light hits audible via a volume floor.
             source.volume = Mathf.Max(strength, s_realClipVolumeFloor);
             source.pitch = Random.Range(s_realClipMinPitch, s_realClipMaxPitch);
             source.spatialBlend = 1f;
             source.Play();
+            NoteStatPlay(usedSlot, usedIndex, used.Length);
         }
 
-        // Picks uniformly from the non-null entries other than the clip
-        // last played from this pool (s_slapLast[poolSlot]), so a slap
-        // never repeats the same clip back-to-back when the pool holds
-        // more than one. Uses UnityEngine.Random.Range like the pitch
-        // rolls; allocates nothing, the scan only skips null holes.
-        private static AudioClip PickRealClip(AudioClip[] clips, int poolSlot)
+        // Takes the next clip index from this pool's shuffled bag,
+        // refilling with a fresh Fisher-Yates permutation when the
+        // cursor runs out. Returns -1 when the pool holds no playable
+        // clips. The play path itself never allocates; only a refill
+        // does, and refills happen once per pool size plays.
+        private static int PickSlapClipIndex(AudioClip[] clips, int poolSlot)
         {
-            if (clips == null || clips.Length == 0) return null;
+            if (clips == null || clips.Length == 0) return -1;
 
-            int count = clips.Length;
-            int last = s_slapLast[poolSlot];
+            int[] bag = s_slapBags[poolSlot];
+            if (bag == null || s_slapBagCursors[poolSlot] >= bag.Length)
+            {
+                RefillSlapBag(poolSlot, clips);
+                bag = s_slapBags[poolSlot];
+            }
+            if (bag == null || s_slapBagCursors[poolSlot] >= bag.Length) return -1;
 
-            int first;
-            if (count > 1 && last >= 0 && last < count)
-            {
-                int r = Random.Range(0, count - 1);
-                first = r < last ? r : r + 1;
-            }
-            else
-            {
-                first = Random.Range(0, count);
-            }
-
-            for (int n = 0; n < count; n++)
-            {
-                int index = (first + n) % count;
-                AudioClip candidate = clips[index];
-                if (candidate == null) continue;
-                if (index == last && count > 1) continue;
-                s_slapLast[poolSlot] = index;
-                return candidate;
-            }
-
-            // Only one non-null clip exists (it matched last): replay it.
-            for (int n = 0; n < count; n++)
-            {
-                if (clips[n] != null)
-                {
-                    s_slapLast[poolSlot] = n;
-                    return clips[n];
-                }
-            }
-            return null;
+            int index = bag[s_slapBagCursors[poolSlot]++];
+            s_slapLast[poolSlot] = index;
+            return index;
         }
 
-        // Side-effect-free pool probe: unlike PickRealClip it never
-        // advances s_slapLast, so checking availability cannot skew the
-        // anti-repeat picks.
+        // Refills pool `poolSlot`'s bag with a Fisher-Yates permutation
+        // of the non-null clip indices of `clips` (null holes are
+        // skipped). If the clip last played from this pool (s_slapLast)
+        // lands in slot 0, it is swapped with a random other slot, so a
+        // fresh bag never opens with a back-to-back repeat. One int[]
+        // per refill. Same helper shape as NpcVoice.RefillTierBag.
+        private static void RefillSlapBag(int poolSlot, AudioClip[] clips)
+        {
+            if (clips == null)
+            {
+                s_slapBags[poolSlot] = null;
+                s_slapBagCursors[poolSlot] = 0;
+                return;
+            }
+
+            int count = 0;
+            for (int i = 0; i < clips.Length; i++)
+            {
+                if (clips[i] != null) count++;
+            }
+
+            int[] bag = new int[count];
+            int n = 0;
+            for (int i = 0; i < clips.Length; i++)
+            {
+                if (clips[i] != null) bag[n++] = i;
+            }
+
+            for (int i = bag.Length - 1; i > 0; i--)
+            {
+                int j = Random.Range(0, i + 1);
+                int swap = bag[i];
+                bag[i] = bag[j];
+                bag[j] = swap;
+            }
+
+            int last = s_slapLast[poolSlot];
+            if (bag.Length > 1 && bag[0] == last)
+            {
+                int j = Random.Range(1, bag.Length);
+                int swap = bag[0];
+                bag[0] = bag[j];
+                bag[j] = swap;
+            }
+
+            s_slapBags[poolSlot] = bag;
+            s_slapBagCursors[poolSlot] = 0;
+        }
+
+        // Builds both slap bags once the clip arrays are final (end of
+        // Awake), so the play path only ever refills a dry bag.
+        private static void BuildSlapBags()
+        {
+            RefillSlapBag(0, s_slapLight);
+            RefillSlapBag(1, s_slapHard);
+        }
+
+        // Side-effect-free pool probe: it never touches the bag or
+        // s_slapLast, so checking availability cannot skew selection.
         private static bool HasAnyClip(AudioClip[] clips)
         {
             if (clips == null) return false;
@@ -362,8 +542,8 @@ namespace WhackySlappy.Core
         }
 
         /// <summary>
-        /// Plays an arbitrary clip through the pooled AudioSource path,
-        /// with the same position/spatial settings as the other Play
+        /// Plays an arbitrary clip through the pooled source path, with
+        /// the same position/spatial settings as the other Play
         /// overloads. Null-safe and allocation-free.
         /// </summary>
         /// <param name="clip">Clip to play; null does nothing.</param>
@@ -376,13 +556,15 @@ namespace WhackySlappy.Core
         /// <param name="followOffset">World-space offset added to the
         /// followed position each frame (e.g. chest height above the NPC
         /// root); only used while follow is set.</param>
-        public static void PlayClip(AudioClip clip, Vector3 position, float volume,
+        /// <returns>true when the clip actually started; false when the
+        /// request was dropped at the MaxPooledSources voice cap.</returns>
+        public static bool PlayClip(AudioClip clip, Vector3 position, float volume,
             float pitch, Transform follow = null, Vector3 followOffset = default)
         {
-            if (clip == null) return;
+            if (clip == null) return false;
 
             AudioSource source = GetPooledSource();
-            if (source == null) return;
+            if (source == null) return false;
 
             source.transform.position = position;
             source.clip = clip;
@@ -391,6 +573,7 @@ namespace WhackySlappy.Core
             source.spatialBlend = 1f;
             source.Play();
             TrackFollow(source, follow, followOffset);
+            return true;
         }
 
         private static AudioSource GetPooledSource()
@@ -548,6 +731,21 @@ namespace WhackySlappy.Core
                         entry.follow.position + entry.followOffset;
                 }
             }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+            // ?audio=1: one counter line every 5 s, unscaled so hit-stop
+            // never stretches the window. Nothing logs when the param
+            // is absent.
+            if (s_audioStatsEnabled)
+            {
+                s_audioStatTimer -= Time.unscaledDeltaTime;
+                if (s_audioStatTimer <= 0f)
+                {
+                    s_audioStatTimer = StatLogInterval;
+                    LogAudioStats();
+                }
+            }
+#endif
         }
 
         private void Awake()
@@ -575,6 +773,28 @@ namespace WhackySlappy.Core
             NpcVoice.MinGapPerNpc = m_yelpMinGapSeconds;
             NpcVoice.MaxYelpsPerWindow = m_maxYelpsPerSecond;
             FillRealSlapClips();
+            BuildSlapBags();
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+            // ?audio=1 variety counter (same URL plumbing as FpsCounter's
+            // ?fps=1 and the ?audiodebug=1 gate): read once, then log
+            // the boot line. FillRealSlapClips has resolved the slap
+            // arrays and GetOuchTierCounts forces NpcVoice's lazy bank
+            // load, so the boot log can never fire before the bank is
+            // resolved.
+            if (!s_audioStatsRead)
+            {
+                s_audioStatsRead = true;
+                s_audioStatsEnabled = GraphicsQuality.QueryValue(
+                    Application.absoluteURL, "audio") == "1";
+                if (s_audioStatsEnabled)
+                {
+                    s_audioStatTimer = StatLogInterval;
+                    LogAudioStatsBoot();
+                }
+            }
+#endif
+
             EnsureAllClips();
 
             if (s_sourcePool.Count == 0)
