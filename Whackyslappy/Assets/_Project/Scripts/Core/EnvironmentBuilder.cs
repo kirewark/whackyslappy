@@ -44,11 +44,14 @@ namespace WhackySlappy.Core
         private static readonly Color AmbientEquator = new Color(0.60f, 0.61f, 0.60f);
         private static readonly Color AmbientGround = new Color(0.46f, 0.49f, 0.52f);
         private static readonly Color SunColor = new Color(1.0f, 0.92f, 0.80f);
-        private static readonly Color GrassLightGreen = new Color(0.45f, 0.70f, 0.30f);
-        private static readonly Color GrassDarkGreen = new Color(0.38f, 0.62f, 0.26f);
-        private static readonly Color FleckLight = new Color(0.55f, 0.78f, 0.35f);
-        private static readonly Color FleckDark = new Color(0.30f, 0.50f, 0.22f);
-        private static readonly Color MeadowColor = new Color(0.36f, 0.58f, 0.26f);
+        // V9 warm pass: turf bands, flecks and the meadow plane move a
+        // little warmer and yellower so the field reads as sunlit
+        // meadow instead of flat mid-green (VISUAL_PASS V9 turf).
+        private static readonly Color GrassLightGreen = new Color(0.48f, 0.70f, 0.28f);
+        private static readonly Color GrassDarkGreen = new Color(0.42f, 0.64f, 0.24f);
+        private static readonly Color FleckLight = new Color(0.60f, 0.80f, 0.32f);
+        private static readonly Color FleckDark = new Color(0.36f, 0.54f, 0.20f);
+        private static readonly Color MeadowColor = new Color(0.42f, 0.62f, 0.24f);
         private static readonly Color PathColor = new Color(0.60f, 0.45f, 0.28f);
         // Spawn-house palette (Phase 3): a shack just outside the south
         // arena edge that NPCs walk out of. The door panel is almost pure
@@ -89,10 +92,45 @@ namespace WhackySlappy.Core
         // mowing bands baked two-per-tile are about 4 m wide in world space.
         private const float GrassTileWorldSize = 8f;
 
+        // V9 field patches: six small, very soft colour patches on the
+        // arena floor so the field never reads as one flat green. Each
+        // patch is a squashed cylinder (the ParkHorizon MeadowPatch
+        // pattern); the CombineInto call in Build merges all six into
+        // ONE mesh with ONE material: 1 draw call total. The slab is
+        // 4 cm tall and centred on the floor top (y = 0): top face at
+        // +0.02, bottom face at -0.02 buried in the floor. No face is
+        // coplanar with the floor top, so nothing z-fights.
+        //
+        // Layout: deterministic, exact 60 degree angular slots (no
+        // jitter), ring distance 9..13 m, disc radius 2.5..4.0 m.
+        // Non-overlap proof: two points 60 degrees apart on ring radii
+        // a, b in [9,13] are sqrt(a^2+b^2-a*b) >= 9.0 m apart (the
+        // expression is minimised at a = b = 9), and the largest radius
+        // sum is 4.0 + 4.0 = 8.0 m, so EVERY pair keeps an edge gap of
+        // at least 1.0 m. The farthest disc edge is 13 + 4 = 17 m from
+        // the centre: inside the 20 m floor half and >= 2.4 m clear of
+        // the fence line (0.6 m inside the wall face).
+        private const int FieldPatchCount = 6;
+        // Ring distance (m from the arena centre) and disc radius (m)
+        // per patch; index = angular slot (i * 60 degrees). Must stay
+        // FieldPatchCount long. Ring distance stays in 9..13 m and the
+        // radius in 2.5..4.0 m so the proof above holds.
+        private static readonly float[] FieldPatchRingDist =
+            new float[] { 9f, 13f, 10f, 12f, 9.5f, 11f };
+        private static readonly float[] FieldPatchRadius =
+            new float[] { 4f, 2.5f, 3.5f, 3f, 4f, 3f };
+        private const float FieldPatchY = 0f;            // slab centre = floor top
+        private const float FieldPatchThick = 0.04f;     // world slab height
+        private const float FieldPatchEdgeMargin = 0.5f; // whole disc stays inside the floor
+        // Soft tonal shift, not a stain: +0.03 per channel over the
+        // light mow band (0.48, 0.70, 0.28), so each disc reads as a
+        // slightly different patch of turf, not a stain.
+        private static readonly Color FieldPatchColor = new Color(0.51f, 0.73f, 0.31f);
+
         /// <summary>
         /// Applies sky, ambient and fog settings, and adds the grass floor
-        /// look, the meadow ground plane, a path border, the NPC spawn
-        /// house and the horizon under arenaRoot.
+        /// look, the meadow ground plane, a path border, the soft field
+        /// patches, the NPC spawn house and the horizon under arenaRoot.
         /// </summary>
         public static void Build(GameObject arenaRoot)
         {
@@ -102,6 +140,7 @@ namespace WhackySlappy.Core
             ApplyFloorLook(arenaRoot);
             CreateGroundPlane(arenaRoot);
             CreatePathBorder(arenaRoot);
+            CreateFieldPatches(arenaRoot);
             GrassTufts.Build(arenaRoot, GraphicsQuality.Level);
             ArenaProps.Build(arenaRoot);
             ArenaDressing.Build(arenaRoot);
@@ -115,6 +154,11 @@ namespace WhackySlappy.Core
             // Phase 3a: batching is off, so merge same-colour props into
             // chunks once every builder above has run; grass is already chunked.
             CombineInto(arenaRoot, "PathBorder", true, "PathStrip_");
+            // The six field patches share one colour, so this merges
+            // them into ONE chunk with ONE material: 1 draw call total.
+            // The "_" prefix keeps the merged chunk ("FieldPatches_
+            // Chunk0") from re-matching on a second Build call.
+            CombineInto(arenaRoot, "FieldPatches", false, "FieldPatch_");
             CombineInto(arenaRoot, "ArenaProps", false,
                 "FencePost", "FenceRail", "FlowerStem", "Flower_");
             CombineInto(arenaRoot, "ArenaProps", true, "Tree_");
@@ -378,6 +422,76 @@ namespace WhackySlappy.Core
 
                 if (pathMat != null)
                     strip.GetComponent<MeshRenderer>().material = pathMat;
+            }
+        }
+
+        /// <summary>
+        /// V9: six small, very soft colour patches on the arena floor so
+        /// the field never reads as one flat green. Each patch is a
+        /// squashed cylinder (the ParkHorizon MeadowPatch pattern) in an
+        /// exact 60 degree ring 9-13 m from the arena centre; the tables
+        /// above prove no two discs overlap. Visual only: colliders
+        /// are destroyed, shadows stay off, and the whole disc is kept
+        /// inside the arena square. Build merges the six into ONE mesh
+        /// with ONE material (1 draw call) via CombineInto.
+        /// </summary>
+        private static void CreateFieldPatches(GameObject arenaRoot)
+        {
+            if (arenaRoot == null)
+                return;
+            if (arenaRoot.transform.Find("FieldPatches") != null)
+                return;
+
+            var patches = new GameObject("FieldPatches");
+            patches.transform.SetParent(arenaRoot.transform, false);
+
+            // One material instance for all six discs; CombineInto
+            // buckets them by colour into a single merged chunk.
+            Material patchMat = DefaultLitMaterial.Create();
+            if (patchMat != null)
+                patchMat.color = FieldPatchColor;
+
+            float half = GameBootstrap.FloorHalf;
+
+            for (int i = 0; i < FieldPatchCount; i++)
+            {
+                // Exact 60 degree angular slot; ring distance and disc
+                // radius come from the tables above. The worst-case pair
+                // distance (9.0 m) minus the worst-case radius sum
+                // (8.0 m) keeps every pair at least 1.0 m apart, so no
+                // two discs overlap for any table values.
+                float angle = i * (Mathf.PI * 2f / FieldPatchCount);
+                float dist = FieldPatchRingDist[i];
+                float r = FieldPatchRadius[i];
+                float cx = Mathf.Cos(angle) * dist;
+                float cz = Mathf.Sin(angle) * dist;
+
+                // Clamp against the arena SQUARE (rule: max(|x|,|z|)
+                // plus radius plus margin), never one axis alone: the
+                // whole disc stays on the floor, off the path border.
+                // Never fires with the table values (farthest edge is
+                // 15 m, the tightest limit is 15.5 m); kept as a guard.
+                float limit = half - FieldPatchEdgeMargin - r;
+                cx = Mathf.Clamp(cx, -limit, limit);
+                cz = Mathf.Clamp(cz, -limit, limit);
+
+                var patch = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                patch.name = "FieldPatch_" + i;
+                patch.transform.SetParent(patches.transform, false);
+                patch.transform.position = new Vector3(cx, FieldPatchY, cz);
+                // Native cylinder is 2 m tall, so scale.y is half the
+                // world height: the slab spans y -0.02 .. +0.02 around
+                // the floor top (y = 0); the buried half is hidden by
+                // the floor and no face is coplanar with it.
+                patch.transform.localScale = new Vector3(
+                    r * 2f, FieldPatchThick * 0.5f, r * 2f);
+
+                var patchCollider = patch.GetComponent<Collider>();
+                if (patchCollider != null)
+                    Object.DestroyImmediate(patchCollider);
+
+                if (patchMat != null)
+                    patch.GetComponent<MeshRenderer>().sharedMaterial = patchMat;
             }
         }
 
