@@ -136,7 +136,7 @@ namespace WhackySlappy.Core
         {
             ApplySky(arenaRoot);
             ApplyAmbientAndFog();
-            EnsureSun(arenaRoot);
+            Light sunLight = EnsureSun(arenaRoot);
             ApplyFloorLook(arenaRoot);
             CreateGroundPlane(arenaRoot);
             CreatePathBorder(arenaRoot);
@@ -165,10 +165,14 @@ namespace WhackySlappy.Core
             CombineInto(arenaRoot, "Horizon", true, "MeadowPatch");
             CombineInto(arenaRoot, "Horizon", false, "TreeTrunk");
 
-            // Dress the empty sky last: cloud ring + sun disc behind all
-            // park geometry. It merges its own puffs into one mesh, so
-            // it is outside the prop CombineInto calls above.
-            SkyDressing.Build(arenaRoot);
+            // The cartoon sky: a sun disc + halo aligned with the
+            // light's own rotation, chunky billboard clouds drifting on
+            // one wind vector (wrapping inside the arena, faded at the
+            // wrap edge), and motes near the meadow on the High tier.
+            // Each cloud is one merged mesh, so the whole sky stays
+            // inside its draw-call budget and outside the CombineInto
+            // chunking above.
+            SkyDressing.Build(arenaRoot, sunLight, GraphicsQuality.Level);
         }
 
         /// <summary>
@@ -214,10 +218,12 @@ namespace WhackySlappy.Core
         }
 
         /// <summary>
-        /// Creates a warm directional sun if none exists, otherwise only
-        /// re-tunes the existing one. Parented under arenaRoot.
+        /// Creates the warm directional sun if none exists, otherwise
+        /// only re-tunes the existing one. Parented under arenaRoot.
+        /// Returns the light so callers (the sky dressing) can align
+        /// their own visuals with the shadows it casts.
         /// </summary>
-        private static void EnsureSun(GameObject arenaRoot)
+        private static Light EnsureSun(GameObject arenaRoot)
         {
             Light sun = Object.FindAnyObjectByType<Light>();
             if (sun == null || sun.type != LightType.Directional)
@@ -233,6 +239,7 @@ namespace WhackySlappy.Core
 
             sun.color = SunColor;
             sun.intensity = SunIntensity;
+            return sun;
         }
 
         /// <summary>
