@@ -164,7 +164,7 @@ namespace WhackySlappy.Slap
 
             m_flatForward = fwd;
             m_sweepStartTime = Time.time;
-            SlapAudio.Play(SlapAudio.SoundKind.Whoosh, transform.position, 0.8f);
+            SlapAudio.Play(SlapAudio.SoundKind.SweepWhoosh, transform.position, 0.8f);
             m_phase = SweepPhase.Active;
             m_hitThisSweep.Clear();
             if (m_legVisual != null)
