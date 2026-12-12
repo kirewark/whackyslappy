@@ -91,7 +91,12 @@ namespace WhackySlappy.Tests.EditMode
 
             m_brain.Tick(input, kDt);
             Assert.AreEqual(NpcBrainState.Alert, m_brain.State);
-            Assert.AreEqual(Vector3.zero, m_brain.DesiredVelocity);
+            // Alert stalks toward the slot at half chase speed instead of
+            // standing still (a zero velocity would trigger the
+            // controller's straight-line fallback).
+            Assert.AreEqual(
+                m_config.chaseSpeed * 0.5f,
+                m_brain.DesiredVelocity.magnitude, 0.001f);
 
             // Past the alert pause the brain closes on the player.
             for (int i = 0; i < 30; i++)
@@ -183,6 +188,36 @@ namespace WhackySlappy.Tests.EditMode
             Assert.AreEqual(NpcBrainState.Approach, m_brain.State);
             // The neighbour sits on +x; the separation push is towards -x.
             Assert.Less(m_brain.DesiredVelocity.x, -0.1f);
+        }
+
+        [Test]
+        public void DifferentSquadSlots_ApproachVelocitiesDiverge()
+        {
+            // Lane separation: two squads in one ring (slot 0 in front of
+            // the player, slot 1 behind) from the same self position must
+            // steer along different lanes, not one shared line at the
+            // player. The player sits 10 m away, visible.
+            int idA = RegisterId(91006);
+            int idB = RegisterId(91007);
+            NpcBrain brainA = new NpcBrain(m_config) { SquadId = idA };
+            NpcBrain brainB = new NpcBrain(m_config) { SquadId = idB };
+            Vector3 player = Vector3.zero;
+            // Exactly 10 m from the player, off to the side so the two
+            // ring slots give clearly different seek directions.
+            Vector3 self = new Vector3(6f, 0f, 8f);
+            NpcBrainInput input = MakeInput(self, player);
+
+            for (int i = 0; i < 30; i++)
+            {
+                brainA.Tick(input, kDt);
+                brainB.Tick(input, kDt);
+            }
+
+            Assert.AreEqual(NpcBrainState.Approach, brainA.State);
+            Assert.AreEqual(NpcBrainState.Approach, brainB.State);
+            Vector3 dirA = brainA.DesiredVelocity.normalized;
+            Vector3 dirB = brainB.DesiredVelocity.normalized;
+            Assert.Greater(Vector3.Angle(dirA, dirB), 1f);
         }
     }
 }

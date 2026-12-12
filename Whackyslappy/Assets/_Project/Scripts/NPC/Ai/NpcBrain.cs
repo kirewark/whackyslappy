@@ -164,7 +164,6 @@ namespace WhackySlappy.NPC
             }
 
             Vector3 selfFlat = Flatten(input.Self);
-            Vector3 playerFlat = Flatten(input.Player);
 
             // Aggro hysteresis (NpcAggro.Evaluate): enter inside
             // aggroEnterRadius, hold until aggroExitRadius, drop at once
@@ -218,7 +217,23 @@ namespace WhackySlappy.NPC
             {
                 m_alertTimer -= dt;
                 m_state = NpcBrainState.Alert;
-                DesiredVelocity = Vector3.zero;
+                int alertSlotIndex = NpcSquad.IndexOf(SquadId);
+                int alertSlotCount = NpcSquad.Count;
+                if (alertSlotIndex < 0)
+                {
+                    alertSlotIndex = 0;
+                    alertSlotCount = 1;
+                }
+                Vector3 alertSlot = NpcSteering.SlotTarget(
+                    input.Player, input.PlayerForward,
+                    alertSlotIndex, alertSlotCount,
+                    m_config.ringRadius, 0f);
+                // Stalk at half speed toward the slot instead of standing
+                // still: a zero brain velocity makes the controller fall
+                // back to a straight-line heading, which would walk the
+                // NPC straight through its own alert beat.
+                DesiredVelocity = NpcSteering.SeekTo(
+                    selfFlat, alertSlot, m_config.chaseSpeed) * 0.5f;
                 return;
             }
 
@@ -269,9 +284,11 @@ namespace WhackySlappy.NPC
                 return;
             }
 
-            // Far from the slot: close on the player at chase speed.
+            // Far from the slot: close on this NPC's own ring slot, so
+            // each one takes its own lane from the moment it aggros
+            // instead of every NPC walking the same line at the player.
             DesiredVelocity = NpcSteering.SeekTo(
-                selfFlat, playerFlat, m_config.chaseSpeed) + separation;
+                selfFlat, slot, m_config.chaseSpeed) + separation;
             m_state = NpcBrainState.Approach;
         }
 
