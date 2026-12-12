@@ -282,9 +282,10 @@ namespace WhackySlappy.Core
             Mesh haloMesh = new Mesh { name = "SkyDressing_SunHaloMesh" };
             haloMesh.CombineMeshes(new[]
             {
-                new CombineInstance { mesh = ringNear },
-                new CombineInstance { mesh = ringFar },
+                new CombineInstance { mesh = ringNear, transform = Matrix4x4.identity },
+                new CombineInstance { mesh = ringFar, transform = Matrix4x4.identity },
             }, true, true);
+            haloMesh.RecalculateBounds();
             Object.Destroy(ringNear);
             Object.Destroy(ringFar);
 
