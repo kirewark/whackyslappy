@@ -14,33 +14,47 @@ namespace WhackySlappy.Core
     /// pattern as DefaultLitMaterial, so a WebGL build with only stock
     /// shader variants still shows the sky.
     ///
+    /// The disc sits SunElevationDegrees up, SunAzimuthDegrees off the
+    /// +Z axis the default camera faces, and the directional light is
+    /// rotated to shine from it, so the disc and the shadows always
+    /// agree. Six of the clouds sit in a forward arc around +Z so a
+    /// horizon-facing view always has readable clouds in frame.
+    ///
     /// Draw-call budget on the default (High) tier: the old sky was one
-    /// merged renderer; the new one is sun (1) + clouds (10, one merged
-    /// quad mesh each) + motes (1) = 12 renderers, a net +11 against
-    /// the +12 cap. The sun disc is placed from the directional light's
-    /// rotation so the disc and the shadows always agree, and the fog
-    /// end distance is untouched — Sprites/Default ignores fog, so the
-    /// sun stays visible past the fog line.
+    /// merged renderer; the new one is sun (1) + clouds (11, one merged
+    /// quad mesh each) + motes (1) = 13 renderers, a net +12 — exactly
+    /// the cap.
     /// </summary>
     public static class SkyDressing
     {
         // ---- layout ----
         private const int Seed = 9137;
-        private const int CloudCountHigh = 10;
+        // 11 clouds is the most the +12 draw-call budget allows:
+        // sun (1) + clouds (11) + motes (1) = 13 renderers, net +12.
+        private const int CloudCountHigh = 11;
         private const int CloudCountLow = 5;
         private const int CloudQuadsMin = 3;
         private const int CloudQuadsMaxExclusive = 6;
+        // The first CloudForwardCount clouds sit in an arc around +Z,
+        // the direction the default camera faces, so the horizon view
+        // always has readable clouds; the rest spread behind.
+        private const int CloudForwardCount = 6;
+        private const float CloudForwardArcHalf = 60f;
         private const float CloudRingMin = 95f;
         private const float CloudRingMax = 160f;
-        private const float CloudYMin = 59f;
-        private const float CloudYMax = 76f;
-        private const float CloudQuadWidthMin = 12f;
-        private const float CloudQuadWidthMax = 22f;
-        private const float CloudQuadHeightMin = 6.5f;
-        private const float CloudQuadHeightMax = 11f;
-        private const float QuadOffsetX = 7f;
-        private const float QuadOffsetY = 2.4f;
-        private const float QuadOffsetZ = 2f;
+        // Elevation above the player's eye in degrees; the height
+        // follows from the ring distance, so every cloud lands between
+        // CloudElevationMin and CloudElevationMax.
+        private const float CloudElevationMin = 10f;
+        private const float CloudElevationMax = 28f;
+        private const float PlayerEyeHeight = 1.6f;
+        private const float CloudQuadWidthMin = 16f;
+        private const float CloudQuadWidthMax = 30f;
+        private const float CloudQuadHeightMin = 9f;
+        private const float CloudQuadHeightMax = 16f;
+        private const float QuadOffsetX = 9f;
+        private const float QuadOffsetY = 3f;
+        private const float QuadOffsetZ = 2.5f;
 
         // One shared wind vector for everything airborne; clouds and
         // motes drift slowly along it.
@@ -51,27 +65,32 @@ namespace WhackySlappy.Core
 
         // Clouds wrap inside a +-CloudWrapHalf box. They fade over the
         // last CloudFadeBand metres so the jump to the opposite side
-        // never pops on screen. The lowest cloud vertex stays above
-        // 51 m, clear of the ground and of the photo-mode top-down
-        // camera (FloorSize + 5 m).
+        // never pops. The lowest cloud stays well above the meadow;
+        // the photo-mode top-down camera (FloorSize + 5 m up) only
+        // sees a slice well inside CloudRingMin at cloud depth, so the
+        // low clouds never enter the overview shot.
         private const float CloudWrapHalf = 190f;
         private const float CloudFadeBand = 28f;
 
         // ---- sun ----
-        // The disc sits SunDistance away along the light's opposite
-        // direction. The quad is SunQuadSize across; the radial texture
-        // maps r = 1 to the quad half-size.
-        private const float SunDistance = 300f;
-        private const float SunQuadSize = 64f;
+        // The disc sits SunDistance away along DefaultSunDirection,
+        // in front of the default camera; the light is rotated to
+        // match. The quad is SunQuadSize across; the radial texture
+        // maps r = 1 to the quad half-size, which puts the opaque disc
+        // about 8 degrees across at SunDistance.
+        private const float SunDistance = 260f;
+        private const float SunQuadSize = 200f;
+        private const float SunElevationDegrees = 25f;
+        private const float SunAzimuthDegrees = 18f;
         private const float SunCoreInner = 0.185f;
         private const float SunRimOuter = 0.225f;
         private const float SunRimInner = 0.14f;
         private const float Ring1Center = 0.36f;
         private const float Ring1Width = 0.06f;
-        private const float Ring1Peak = 0.34f;
+        private const float Ring1Peak = 0.45f;
         private const float Ring2Center = 0.56f;
         private const float Ring2Width = 0.085f;
-        private const float Ring2Peak = 0.2f;
+        private const float Ring2Peak = 0.28f;
         private static readonly Color SunCoreColor = new Color(1.0f, 0.96f, 0.82f);
         private static readonly Color SunRimColor = new Color(0.93f, 0.82f, 0.58f);
         private static readonly Color SunHaloColor = new Color(1.0f, 0.95f, 0.8f);
@@ -85,17 +104,19 @@ namespace WhackySlappy.Core
         private const int MoteTileRepeat = 3;
         private const float MoteYMin = 3.5f;
         private const float MoteYMax = 12f;
-        private const float MoteSizeMin = 0.22f;
-        private const float MoteSizeMax = 0.42f;
-        private const float MoteAlpha = 0.3f;
+        private const float MoteSizeMin = 0.26f;
+        private const float MoteSizeMax = 0.5f;
+        private const float MoteAlpha = 0.55f;
         private static readonly Color MoteColor = new Color(1.0f, 0.98f, 0.9f);
 
         // Cloud quads are flat cartoon whites on top fading to this
         // pale blue underneath, with a soft alpha edge.
         private static readonly Color CloudWhiteColor = new Color(1f, 1f, 1f);
-        private static readonly Color CloudShadowColor = new Color(0.76f, 0.83f, 0.95f);
-        private const float CloudSoftInner = 0.5f;
-        private const float CloudSoftOuter = 0.95f;
+        private static readonly Color CloudShadowColor = new Color(0.72f, 0.8f, 0.94f);
+        // Opaque out to CloudSoftInner so the puffs read as solid
+        // cartoon whites instead of a faint smear.
+        private const float CloudSoftInner = 0.55f;
+        private const float CloudSoftOuter = 0.98f;
 
         // Shared textures and base materials, built once and cached for
         // the process lifetime (they survive scene reloads; only the
@@ -141,6 +162,21 @@ namespace WhackySlappy.Core
         public static Vector3 SunDirectionFrom(Quaternion lightRotation)
         {
             return -(lightRotation * Vector3.forward).normalized;
+        }
+
+        /// <summary>
+        /// Direction from the arena towards the sun disc: 25 degrees
+        /// up, 18 degrees off +Z towards +X, so the disc lands inside
+        /// the default camera's view instead of behind the player.
+        /// </summary>
+        private static Vector3 DefaultSunDirection()
+        {
+            float elevation = SunElevationDegrees * Mathf.Deg2Rad;
+            float azimuth = SunAzimuthDegrees * Mathf.Deg2Rad;
+            return new Vector3(
+                Mathf.Sin(azimuth) * Mathf.Cos(elevation),
+                Mathf.Sin(elevation),
+                Mathf.Cos(azimuth) * Mathf.Cos(elevation));
         }
 
         /// <summary>
@@ -193,15 +229,19 @@ namespace WhackySlappy.Core
 
         /// <summary>
         /// The sun disc: one camera-facing quad carrying the radial
-        /// core + halo texture, parked along the light's opposite
-        /// direction. Unlit, so it reads at the fog distance.
+        /// core + halo texture, parked along DefaultSunDirection. A
+        /// light that is passed in gets rotated to shine from the
+        /// disc, so the disc and the shadows always agree. Unlit, so
+        /// it reads at any fog distance.
         /// </summary>
         private static Transform BuildSun(GameObject root, Light sun)
         {
-            Quaternion lightRotation = sun != null
-                ? sun.transform.rotation
-                : Quaternion.Euler(50f, -30f, 0f);
-            Vector3 sunDirection = SunDirectionFrom(lightRotation);
+            Vector3 sunDirection = DefaultSunDirection();
+            if (sun != null)
+            {
+                sun.transform.rotation =
+                    Quaternion.LookRotation(-sunDirection);
+            }
 
             GameObject sunGo = new GameObject("SkyDressing_Sun");
             sunGo.layer = GameLayers.Environment;
@@ -221,20 +261,39 @@ namespace WhackySlappy.Core
         }
 
         /// <summary>
+        /// Azimuth in degrees from +Z for cloud <paramref name="index"/>.
+        /// The first CloudForwardCount clouds land inside a
+        /// +-CloudForwardArcHalf arc around +Z — the direction the
+        /// default camera faces — so the horizon view always has
+        /// readable clouds; the rest spread over the remaining sky.
+        /// </summary>
+        private static float CloudAngleDegrees(int index, System.Random rng)
+        {
+            if (index < CloudForwardCount)
+            {
+                return RandomRange(rng, -CloudForwardArcHalf, CloudForwardArcHalf);
+            }
+            return RandomRange(rng, CloudForwardArcHalf, 360f - CloudForwardArcHalf);
+        }
+
+        /// <summary>
         /// One chunky cloud: 3-5 overlapping soft quads merged into a
         /// single mesh, so each cloud is exactly one draw call.
         /// </summary>
         private static Transform BuildCloud(GameObject root, System.Random rng, int index)
         {
-            float angle = (float)(rng.NextDouble() * 2.0 * System.Math.PI);
+            float angle = CloudAngleDegrees(index, rng) * Mathf.Deg2Rad;
             float radius = RandomRange(rng, CloudRingMin, CloudRingMax);
-            float height = RandomRange(rng, CloudYMin, CloudYMax);
+            float elevation =
+                RandomRange(rng, CloudElevationMin, CloudElevationMax) * Mathf.Deg2Rad;
+            float height = PlayerEyeHeight + radius * Mathf.Tan(elevation);
 
             GameObject cloud = new GameObject("SkyDressing_Cloud_" + index);
             cloud.layer = GameLayers.Environment;
             cloud.transform.SetParent(root.transform, false);
+            // The angle runs from +Z, so x = sin and z = cos.
             cloud.transform.position = new Vector3(
-                Mathf.Cos(angle) * radius, height, Mathf.Sin(angle) * radius);
+                Mathf.Sin(angle) * radius, height, Mathf.Cos(angle) * radius);
 
             MeshFilter filter = cloud.AddComponent<MeshFilter>();
             filter.sharedMesh = BuildCloudMesh(rng);
