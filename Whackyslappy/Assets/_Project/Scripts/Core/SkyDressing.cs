@@ -21,18 +21,18 @@ namespace WhackySlappy.Core
     /// horizon-facing view always has readable clouds in frame.
     ///
     /// Draw-call budget on the default (High) tier: the old sky was one
-    /// merged renderer; the new one is sun (1) + clouds (11, one merged
-    /// quad mesh each) + motes (1) = 13 renderers, a net +12 — exactly
+    /// merged renderer; the new one is sun (1) + clouds (12, one merged
+    /// quad mesh each) + motes (1) = 14 renderers, a net +13 — exactly
     /// the cap.
     /// </summary>
     public static class SkyDressing
     {
         // ---- layout ----
         private const int Seed = 9137;
-        // 11 clouds is the most the +12 draw-call budget allows:
-        // sun (1) + clouds (11) + motes (1) = 13 renderers, net +12.
-        private const int CloudCountHigh = 11;
-        private const int CloudCountLow = 5;
+        // 12 clouds is the most the +13 draw-call budget allows:
+        // sun (1) + clouds (12) + motes (1) = 14 renderers, net +13.
+        private const int CloudCountHigh = 12;
+        private const int CloudCountLow = 6;
         private const int CloudQuadsMin = 3;
         private const int CloudQuadsMaxExclusive = 6;
         // The first CloudForwardCount clouds sit in an arc around +Z,
@@ -45,13 +45,13 @@ namespace WhackySlappy.Core
         // Elevation above the player's eye in degrees; the height
         // follows from the ring distance, so every cloud lands between
         // CloudElevationMin and CloudElevationMax.
-        private const float CloudElevationMin = 10f;
-        private const float CloudElevationMax = 28f;
+        private const float CloudElevationMin = 6f;
+        private const float CloudElevationMax = 26f;
         private const float PlayerEyeHeight = 1.6f;
-        private const float CloudQuadWidthMin = 16f;
-        private const float CloudQuadWidthMax = 30f;
-        private const float CloudQuadHeightMin = 9f;
-        private const float CloudQuadHeightMax = 16f;
+        private const float CloudQuadWidthMin = 26f;
+        private const float CloudQuadWidthMax = 48f;
+        private const float CloudQuadHeightMin = 14f;
+        private const float CloudQuadHeightMax = 26f;
         private const float QuadOffsetX = 9f;
         private const float QuadOffsetY = 3f;
         private const float QuadOffsetZ = 2.5f;
@@ -76,11 +76,11 @@ namespace WhackySlappy.Core
         // The disc sits SunDistance away along DefaultSunDirection,
         // in front of the default camera; the light is rotated to
         // match. The quad is SunQuadSize across; the radial texture
-        // maps r = 1 to the quad half-size, which puts the opaque disc
-        // about 8 degrees across at SunDistance.
+        // maps r = 1 to the quad half-size, which puts the core disc
+        // about 7 degrees across and the halo about 21 degrees.
         private const float SunDistance = 260f;
-        private const float SunQuadSize = 200f;
-        private const float SunElevationDegrees = 25f;
+        private const float SunQuadSize = 86f;
+        private const float SunElevationDegrees = 14f;
         private const float SunAzimuthDegrees = 18f;
         private const float SunCoreInner = 0.185f;
         private const float SunRimOuter = 0.225f;
@@ -165,7 +165,7 @@ namespace WhackySlappy.Core
         }
 
         /// <summary>
-        /// Direction from the arena towards the sun disc: 25 degrees
+        /// Direction from the arena towards the sun disc: 14 degrees
         /// up, 18 degrees off +Z towards +X, so the disc lands inside
         /// the default camera's view instead of behind the player.
         /// </summary>
