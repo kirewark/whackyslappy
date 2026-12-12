@@ -118,10 +118,201 @@ namespace WhackySlappy.Core
                     chunkIndex++;
                 }
             }
+
+            BuildDaisies(parent.transform);
+        }
+
+        // ---- V9 daisy field -------------------------------------------------
+        // 44 flowers scattered over [-18, 18]^2, each a petal star + centre
+        // disc + crossed stem, merged into THREE MeshRenderers total (one per
+        // material) under a single "Daisies" GameObject: +3 draw calls.
+        private const int DaisyCount = 44;
+        private const float DaisyExtent = 18f;
+        private const float DaisyPetalTip = 0.05f;
+        private const float DaisyPetalValley = 0.022f;
+        private const float DaisyHeadY = 0.16f;
+        private const float DaisyCentreY = 0.165f;
+        private const float DaisyCentreRadius = 0.014f;
+        private const float DaisyStemWidth = 0.014f;
+        private const float DaisyStemTop = 0.16f;
+
+        /// <summary>
+        /// Builds the daisy field: one merged mesh per material (petals,
+        /// centres, stems) under a single "Daisies" child of parent. Every
+        /// flat piece is double-sided: each triangle is emitted twice with
+        /// reversed winding and the normal flipped, so the flowers are never
+        /// back-face culled from any camera angle. Normals are pinned by hand;
+        /// RecalculateNormals is deliberately NOT called (mirrored windings
+        /// would average to zero-length normals). No colliders, no rigidbodies.
+        /// </summary>
+        private static void BuildDaisies(Transform parent)
+        {
+            if (parent.Find("Daisies") != null)
+                return;
+
+            Material petalMat = DefaultLitMaterial.Create();
+            Material centreMat = DefaultLitMaterial.Create();
+            Material stemMat = DefaultLitMaterial.Create();
+            if (petalMat == null || centreMat == null || stemMat == null)
+                return;
+            petalMat.color = new Color(0.98f, 0.97f, 0.92f);
+            centreMat.color = new Color(1.0f, 0.86f, 0.16f);
+            stemMat.color = new Color(0.30f, 0.52f, 0.18f);
+
+            var rng = new System.Random(20261126);
+            var petalVerts = new System.Collections.Generic.List<Vector3>();
+            var petalTris = new System.Collections.Generic.List<int>();
+            var petalNormals = new System.Collections.Generic.List<Vector3>();
+            var centreVerts = new System.Collections.Generic.List<Vector3>();
+            var centreTris = new System.Collections.Generic.List<int>();
+            var centreNormals = new System.Collections.Generic.List<Vector3>();
+            var stemVerts = new System.Collections.Generic.List<Vector3>();
+            var stemTris = new System.Collections.Generic.List<int>();
+            var stemNormals = new System.Collections.Generic.List<Vector3>();
+
+            for (int d = 0; d < DaisyCount; d++)
+            {
+                float dx = (float)(rng.NextDouble() * 2.0 - 1.0) * DaisyExtent;
+                float dz = (float)(rng.NextDouble() * 2.0 - 1.0) * DaisyExtent;
+
+                // Petal head: flat 10-point star (5 tips at 0.05 m, 5 valleys
+                // at 0.022 m alternating), fan of 10 triangles from the centre.
+                int headBase = petalVerts.Count;
+                petalVerts.Add(new Vector3(dx, DaisyHeadY, dz));
+                petalNormals.Add(Vector3.up);
+                for (int k = 0; k < 10; k++)
+                {
+                    float a = 2f * Mathf.PI * k / 10f;
+                    float r = (k % 2 == 0) ? DaisyPetalTip : DaisyPetalValley;
+                    petalVerts.Add(new Vector3(dx + Mathf.Cos(a) * r, DaisyHeadY, dz + Mathf.Sin(a) * r));
+                    petalNormals.Add(Vector3.up);
+                }
+                for (int k = 0; k < 10; k++)
+                {
+                    int a = headBase;
+                    int b = headBase + 1 + k;
+                    int c = headBase + 1 + ((k + 1) % 10);
+                    petalTris.Add(a); petalTris.Add(b); petalTris.Add(c);
+                }
+                for (int v = 0; v < 11; v++)
+                {
+                    petalVerts.Add(petalVerts[headBase + v]);
+                    petalNormals.Add(-Vector3.up);
+                }
+                for (int k = 0; k < 10; k++)
+                {
+                    int a = headBase + 11;
+                    int b = a + 1 + k;
+                    int c = a + 1 + ((k + 1) % 10);
+                    petalTris.Add(a); petalTris.Add(c); petalTris.Add(b);
+                }
+
+                // Centre disc: flat 8-gon, radius 0.014 m, just above the head.
+                int discBase = centreVerts.Count;
+                centreVerts.Add(new Vector3(dx, DaisyCentreY, dz));
+                centreNormals.Add(Vector3.up);
+                for (int k = 0; k < 8; k++)
+                {
+                    float a = 2f * Mathf.PI * k / 8f;
+                    centreVerts.Add(new Vector3(dx + Mathf.Cos(a) * DaisyCentreRadius, DaisyCentreY, dz + Mathf.Sin(a) * DaisyCentreRadius));
+                    centreNormals.Add(Vector3.up);
+                }
+                for (int k = 0; k < 8; k++)
+                {
+                    int a = discBase;
+                    int b = discBase + 1 + k;
+                    int c = discBase + 1 + ((k + 1) % 8);
+                    centreTris.Add(a); centreTris.Add(b); centreTris.Add(c);
+                }
+                for (int v = 0; v < 9; v++)
+                {
+                    centreVerts.Add(centreVerts[discBase + v]);
+                    centreNormals.Add(-Vector3.up);
+                }
+                for (int k = 0; k < 8; k++)
+                {
+                    int a = discBase + 9;
+                    int b = a + 1 + k;
+                    int c = a + 1 + ((k + 1) % 8);
+                    centreTris.Add(a); centreTris.Add(c); centreTris.Add(b);
+                }
+
+                // Stem: two crossed vertical quads, each 0.014 m wide, from
+                // y = 0 to y = 0.16, crossing at 90 degrees. Each quad is
+                // double-sided: the same four corners are emitted twice (the
+                // second set duplicates the vertices) with reversed winding and
+                // flipped normals, so the stem is visible and front-lit from
+                // either side. Normals are pinned by hand (no RecalculateNormals).
+                float hw = DaisyStemWidth * 0.5f;
+
+                // Quad A lies in the XY plane (front faces -Z, back faces +Z).
+                int qa = stemVerts.Count;
+                stemVerts.Add(new Vector3(dx - hw, 0f, dz));
+                stemVerts.Add(new Vector3(dx + hw, 0f, dz));
+                stemVerts.Add(new Vector3(dx + hw, DaisyStemTop, dz));
+                stemVerts.Add(new Vector3(dx - hw, DaisyStemTop, dz));
+                stemNormals.Add(Vector3.back); stemNormals.Add(Vector3.back);
+                stemNormals.Add(Vector3.back); stemNormals.Add(Vector3.back);
+                stemTris.Add(qa); stemTris.Add(qa + 1); stemTris.Add(qa + 2);
+                stemTris.Add(qa); stemTris.Add(qa + 2); stemTris.Add(qa + 3);
+                stemVerts.Add(new Vector3(dx - hw, 0f, dz));
+                stemVerts.Add(new Vector3(dx + hw, 0f, dz));
+                stemVerts.Add(new Vector3(dx + hw, DaisyStemTop, dz));
+                stemVerts.Add(new Vector3(dx - hw, DaisyStemTop, dz));
+                stemNormals.Add(Vector3.forward); stemNormals.Add(Vector3.forward);
+                stemNormals.Add(Vector3.forward); stemNormals.Add(Vector3.forward);
+                stemTris.Add(qa + 6); stemTris.Add(qa + 5); stemTris.Add(qa + 4);
+                stemTris.Add(qa + 7); stemTris.Add(qa + 6); stemTris.Add(qa + 4);
+
+                // Quad B lies in the ZY plane (front faces +X, back faces -X).
+                int qb = stemVerts.Count;
+                stemVerts.Add(new Vector3(dx, 0f, dz - hw));
+                stemVerts.Add(new Vector3(dx, 0f, dz + hw));
+                stemVerts.Add(new Vector3(dx, DaisyStemTop, dz + hw));
+                stemVerts.Add(new Vector3(dx, DaisyStemTop, dz - hw));
+                stemNormals.Add(Vector3.right); stemNormals.Add(Vector3.right);
+                stemNormals.Add(Vector3.right); stemNormals.Add(Vector3.right);
+                stemTris.Add(qb); stemTris.Add(qb + 1); stemTris.Add(qb + 2);
+                stemTris.Add(qb); stemTris.Add(qb + 2); stemTris.Add(qb + 3);
+                stemVerts.Add(new Vector3(dx, 0f, dz - hw));
+                stemVerts.Add(new Vector3(dx, 0f, dz + hw));
+                stemVerts.Add(new Vector3(dx, DaisyStemTop, dz + hw));
+                stemVerts.Add(new Vector3(dx, DaisyStemTop, dz - hw));
+                stemNormals.Add(Vector3.left); stemNormals.Add(Vector3.left);
+                stemNormals.Add(Vector3.left); stemNormals.Add(Vector3.left);
+                stemTris.Add(qb + 6); stemTris.Add(qb + 5); stemTris.Add(qb + 4);
+                stemTris.Add(qb + 7); stemTris.Add(qb + 6); stemTris.Add(qb + 4);
+            }
+
+            var daisies = new GameObject("Daisies");
+            daisies.transform.SetParent(parent, false);
+
+            AddDaisyMesh(daisies.transform, "Petals", petalMat, petalVerts, petalTris, petalNormals);
+            AddDaisyMesh(daisies.transform, "Centres", centreMat, centreVerts, centreTris, centreNormals);
+            AddDaisyMesh(daisies.transform, "Stems", stemMat, stemVerts, stemTris, stemNormals);
+        }
+
+        private static void AddDaisyMesh(Transform parent, string name, Material mat,
+            System.Collections.Generic.List<Vector3> verts,
+            System.Collections.Generic.List<int> tris,
+            System.Collections.Generic.List<Vector3> normals)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var mesh = new Mesh();
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.SetNormals(normals);
+            mesh.RecalculateBounds();
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = mat;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
         }
 
         /// <summary>
-        /// Generates every blade of one chunk as raw vertex/triangle
+        /// Builds every blade of one chunk as raw vertex/triangle
         /// lists in world space, then uploads one Mesh onto a
         /// MeshFilter + MeshRenderer pair. Every chunk stays far below
         /// 65000 vertices (High tier: 1250 blades * 10 verts), so the
