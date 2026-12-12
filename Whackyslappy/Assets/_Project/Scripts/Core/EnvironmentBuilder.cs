@@ -92,7 +92,7 @@ namespace WhackySlappy.Core
         // mowing bands baked two-per-tile are about 4 m wide in world space.
         private const float GrassTileWorldSize = 8f;
 
-        // V9 field patches: six large, very soft colour patches on the
+        // V9 field patches: six small, very soft colour patches on the
         // arena floor so the field never reads as one flat green. Each
         // patch is a squashed cylinder (the ParkHorizon MeadowPatch
         // pattern); the CombineInto call in Build merges all six into
@@ -100,16 +100,32 @@ namespace WhackySlappy.Core
         // 4 cm tall and centred on the floor top (y = 0): top face at
         // +0.02, bottom face at -0.02 buried in the floor. No face is
         // coplanar with the floor top, so nothing z-fights.
+        //
+        // Layout: deterministic, exact 60 degree angular slots (no
+        // jitter), ring distance 9..13 m, disc radius 2.5..4.0 m.
+        // Non-overlap proof: two points 60 degrees apart on ring radii
+        // a, b in [9,13] are sqrt(a^2+b^2-a*b) >= 9.0 m apart (the
+        // expression is minimised at a = b = 9), and the largest radius
+        // sum is 4.0 + 4.0 = 8.0 m, so EVERY pair keeps an edge gap of
+        // at least 1.0 m. The farthest disc edge is 13 + 4 = 17 m from
+        // the centre: inside the 20 m floor half and >= 2.4 m clear of
+        // the fence line (0.6 m inside the wall face).
         private const int FieldPatchCount = 6;
-        private const float FieldPatchMinR = 6f;
-        private const float FieldPatchMaxR = 9f;
+        // Ring distance (m from the arena centre) and disc radius (m)
+        // per patch; index = angular slot (i * 60 degrees). Must stay
+        // FieldPatchCount long. Ring distance stays in 9..13 m and the
+        // radius in 2.5..4.0 m so the proof above holds.
+        private static readonly float[] FieldPatchRingDist =
+            new float[] { 9f, 13f, 10f, 12f, 9.5f, 11f };
+        private static readonly float[] FieldPatchRadius =
+            new float[] { 4f, 2.5f, 3.5f, 3f, 4f, 3f };
         private const float FieldPatchY = 0f;            // slab centre = floor top
         private const float FieldPatchThick = 0.04f;     // world slab height
         private const float FieldPatchEdgeMargin = 0.5f; // whole disc stays inside the floor
-        private const int FieldPatchSeed = 20261209;
-        // Slightly lighter and warmer than the light mow band
-        // (0.48, 0.70, 0.28): soft sun-bleached turf, low contrast.
-        private static readonly Color FieldPatchColor = new Color(0.53f, 0.74f, 0.29f);
+        // Soft tonal shift, not a stain: +0.03 per channel over the
+        // light mow band (0.48, 0.70, 0.28), so each disc reads as a
+        // slightly different patch of turf, not a stain.
+        private static readonly Color FieldPatchColor = new Color(0.51f, 0.73f, 0.31f);
 
         /// <summary>
         /// Applies sky, ambient and fog settings, and adds the grass floor
@@ -410,10 +426,11 @@ namespace WhackySlappy.Core
         }
 
         /// <summary>
-        /// V9: six large, very soft colour patches on the arena floor so
+        /// V9: six small, very soft colour patches on the arena floor so
         /// the field never reads as one flat green. Each patch is a
-        /// squashed cylinder (the ParkHorizon MeadowPatch pattern) on a
-        /// seeded spread around the arena centre. Visual only: colliders
+        /// squashed cylinder (the ParkHorizon MeadowPatch pattern) in an
+        /// exact 60 degree ring 9-13 m from the arena centre; the tables
+        /// above prove no two discs overlap. Visual only: colliders
         /// are destroyed, shadows stay off, and the whole disc is kept
         /// inside the arena square. Build merges the six into ONE mesh
         /// with ONE material (1 draw call) via CombineInto.
@@ -434,25 +451,26 @@ namespace WhackySlappy.Core
             if (patchMat != null)
                 patchMat.color = FieldPatchColor;
 
-            var rng = new System.Random(FieldPatchSeed);
             float half = GameBootstrap.FloorHalf;
 
             for (int i = 0; i < FieldPatchCount; i++)
             {
-                // Even angular spread pushed out from the centre with
-                // seeded jitter, so the patches cover the whole field
-                // instead of clustering on one axis.
-                float angle = i * (Mathf.PI * 2f / FieldPatchCount)
-                    + (float)(rng.NextDouble() - 0.5) * 0.6f;
-                float dist = Mathf.Lerp(4f, 11f, (float)rng.NextDouble());
-                float r = Mathf.Lerp(FieldPatchMinR, FieldPatchMaxR,
-                    (float)rng.NextDouble());
+                // Exact 60 degree angular slot; ring distance and disc
+                // radius come from the tables above. The worst-case pair
+                // distance (9.0 m) minus the worst-case radius sum
+                // (8.0 m) keeps every pair at least 1.0 m apart, so no
+                // two discs overlap for any table values.
+                float angle = i * (Mathf.PI * 2f / FieldPatchCount);
+                float dist = FieldPatchRingDist[i];
+                float r = FieldPatchRadius[i];
                 float cx = Mathf.Cos(angle) * dist;
                 float cz = Mathf.Sin(angle) * dist;
 
                 // Clamp against the arena SQUARE (rule: max(|x|,|z|)
                 // plus radius plus margin), never one axis alone: the
                 // whole disc stays on the floor, off the path border.
+                // Never fires with the table values (farthest edge is
+                // 15 m, the tightest limit is 15.5 m); kept as a guard.
                 float limit = half - FieldPatchEdgeMargin - r;
                 cx = Mathf.Clamp(cx, -limit, limit);
                 cz = Mathf.Clamp(cz, -limit, limit);
