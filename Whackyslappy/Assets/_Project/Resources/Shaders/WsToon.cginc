@@ -10,6 +10,8 @@ float4 _Color;
 float4 _TrimColor;
 float _TrimHeight, _Glossiness, _Rim, _Jelly;
 
+// The shadow macros only exist in the lit pass.
+#ifndef UNITY_PASS_SHADOWCASTER
 struct toon_v2f
 {
     float4 pos : SV_POSITION;
@@ -70,6 +72,8 @@ float4 ToonFrag(toon_v2f i) : SV_Target
     float3 col = ToonLight(albedo, normalize(i.n), i.wp, atten, _Glossiness, _Rim);
     return float4(WsHaze(col, i.wp), 1);
 }
+
+#endif // lit pass
 
 struct shadow_v2f { V2F_SHADOW_CASTER; };
 
