@@ -200,6 +200,18 @@ namespace WhackySlappy.Core
                 StartTimer();
         }
 
+        /// <summary>Photo mode only: shows the card with sample numbers.</summary>
+        internal void PreviewCard()
+        {
+            if (m_won)
+                return;
+            m_kills = m_killTarget;
+            m_slaps = 34;
+            StartTimer();
+            m_startTime -= 107f;
+            TriggerWin();
+        }
+
         private void TriggerWin()
         {
             m_won = true;

@@ -19,7 +19,7 @@ The owner approved a full visual overhaul on 2026-12-22. It changes looks only, 
 - **Interface colours:** the project is linear, so pass `.linear` colours to `GUI.color`.
 - **Speed:** `WorldFx` lowers the graphics by itself when the frame rate stays below 42. `?q=low|high|off` fixes the
   level and `?fps=1` shows the rate. The old 140 draw call limit no longer applies; judge by real frame rate.
-- **Still in force:** no screen shake, no flash frames, no reaction of the camera to hits.
+- **Still in force:** no screen shake, no flash frames, no new camera reactions to hits (the small existing kick stays).
 
 ## 1. Goal and limits
 

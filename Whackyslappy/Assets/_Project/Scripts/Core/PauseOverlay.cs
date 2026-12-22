@@ -53,6 +53,13 @@ namespace WhackySlappy.Core
 #endif
         }
 
+        /// <summary>Photo mode only: shows the pause card instead of the title.</summary>
+        internal void PreviewPause()
+        {
+            m_played = true;
+            CloseStage();
+        }
+
         private void OnDisable() { Restore(); }
         private void OnDestroy() { Restore(); }
 

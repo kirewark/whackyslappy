@@ -104,7 +104,7 @@ namespace WhackySlappy.Core
             // in the local YZ plane with its normals pinned to -X; the
             // per-flag -90 deg yaw puts that pinned normal at world -Z,
             // facing the arena, and lands the pennant width on world X.
-            // Doubled winding like ImpactBurst so no side is ever culled;
+            // Doubled winding so no side is ever culled;
             // normals stay pinned because RecalculateNormals would average
             // the mirrored winding down to nothing.
             Mesh pennant = BuildPennantMesh();
