@@ -41,8 +41,8 @@ namespace WhackySlappy.Slap
     {
         // Cartoon white-glove colours: glove white and a slightly grey
         // wrist sleeve for the shared fallback materials.
-        private static readonly Color s_gloveColor = new Color(0.97f, 0.97f, 0.97f);
-        private static readonly Color s_sleeveColor = new Color(0.9f, 0.9f, 0.9f);
+        private static readonly Color s_gloveColor = new Color(1.00f, 0.98f, 0.94f);
+        private static readonly Color s_sleeveColor = new Color(0.96f, 0.45f, 0.24f);
 
         // One shared glove material, and one shared sleeve material, created
         // lazily when Build is called without one.
@@ -73,7 +73,7 @@ namespace WhackySlappy.Slap
             // x +-0.06 and z 0.005..0.115 (wrist end near local z = 0).
             var palmGo = MakePart("Palm", PrimitiveType.Sphere, root.transform,
                 new Vector3(0f, 0f, 0.06f), Quaternion.identity,
-                new Vector3(0.12f, 0.05f, 0.11f), handMat);
+                new Vector3(0.140f, 0.075f, 0.135f), handMat);
             DestroyPartCollider(palmGo);
 
             // Four fingers: knuckle pivots sit on the palm front edge at
@@ -82,24 +82,24 @@ namespace WhackySlappy.Slap
             // X signs are mirrored for the RIGHT hand (index at x -0.045,
             // pinky at +0.045).
             Limb(root.transform, "Finger_Index",
-                new Vector3(-0.045f, 0f, 0.095f), new Vector3(0f, -6f, 0f),
-                0.030f, 0.075f, handMat);
+                new Vector3(-0.051f, 0f, 0.092f), new Vector3(0f, -6f, 0f),
+                0.041f, 0.075f, handMat);
             Limb(root.transform, "Finger_Middle",
                 new Vector3(-0.015f, 0f, 0.095f), new Vector3(0f, -2f, 0f),
-                0.030f, 0.090f, handMat);
+                0.041f, 0.090f, handMat);
             Limb(root.transform, "Finger_Ring",
                 new Vector3(0.015f, 0f, 0.095f), new Vector3(0f, 2f, 0f),
-                0.030f, 0.080f, handMat);
+                0.041f, 0.080f, handMat);
             Limb(root.transform, "Finger_Pinky",
-                new Vector3(0.045f, 0f, 0.095f), new Vector3(0f, 6f, 0f),
-                0.030f, 0.060f, handMat);
+                new Vector3(0.051f, 0f, 0.092f), new Vector3(0f, 6f, 0f),
+                0.041f, 0.060f, handMat);
 
             // Thumb: pivot on the palm -X side near the wrist (right
             // hand), yawed -50 deg about Y so it points forward-outward
             // like a mitten thumb.
             Limb(root.transform, "Thumb",
                 new Vector3(-0.050f, 0f, 0.035f), new Vector3(0f, -50f, 0f),
-                0.034f, 0.070f, handMat);
+                0.044f, 0.075f, handMat);
 
             // Wrist sleeve: ONE short fat capsule running backward. The
             // pivot Euler(0,180,0) flips the child's local +Z to model -Z,
@@ -108,6 +108,11 @@ namespace WhackySlappy.Slap
             Limb(root.transform, "Wrist_Sleeve",
                 new Vector3(0f, 0f, 0.030f), new Vector3(0f, 180f, 0f),
                 0.085f, 0.100f, sleeveMat);
+
+            // Rolled glove cuff between hand and sleeve.
+            DestroyPartCollider(MakePart("Cuff", PrimitiveType.Sphere, root.transform,
+                new Vector3(0f, 0f, 0.004f), Quaternion.identity,
+                new Vector3(0.118f, 0.092f, 0.046f), handMat));
 
 #if UNITY_EDITOR
             // One-time sanity print of the assembled world bounds so the
@@ -162,6 +167,8 @@ namespace WhackySlappy.Slap
         {
             var part = GameObject.CreatePrimitive(type);
             part.name = partName;
+            if (type == PrimitiveType.Capsule)
+                ToonMeshes.Swap(part, ToonMeshes.Limb());
             part.transform.SetParent(parent, false);
             part.transform.localPosition = localPos;
             part.transform.localRotation = localRot;
@@ -193,7 +200,7 @@ namespace WhackySlappy.Slap
         {
             if (s_sharedMaterial != null) return s_sharedMaterial;
 
-            s_sharedMaterial = DefaultLitMaterial.Create();
+            s_sharedMaterial = DefaultLitMaterial.CreateInk(0.010f, 0f);
             if (s_sharedMaterial == null) return null;
             s_sharedMaterial.color = s_gloveColor;
             // URP Lit reads _BaseColor; other shaders ignore it harmlessly.
@@ -209,7 +216,7 @@ namespace WhackySlappy.Slap
         {
             if (s_sleeveMaterial != null) return s_sleeveMaterial;
 
-            s_sleeveMaterial = DefaultLitMaterial.Create();
+            s_sleeveMaterial = DefaultLitMaterial.CreateInk(0.010f, 0f);
             if (s_sleeveMaterial == null) return null;
             s_sleeveMaterial.color = s_sleeveColor;
             s_sleeveMaterial.SetColor("_BaseColor", s_sleeveColor);

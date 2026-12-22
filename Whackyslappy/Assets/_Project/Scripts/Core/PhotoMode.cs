@@ -227,6 +227,7 @@ namespace WhackySlappy.Core
                 var camGo = new GameObject("PhotoModeCamera");
                 Camera cam = camGo.AddComponent<Camera>();
                 cam.depth = 100f;
+                CameraFx.Attach(cam);
                 camGo.transform.SetPositionAndRotation(position, rotation);
                 return cam;
             }

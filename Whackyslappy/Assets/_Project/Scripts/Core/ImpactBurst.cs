@@ -140,6 +140,7 @@ namespace WhackySlappy.Core
         {
             EnsureHost();
             s_host.SpawnBurst(point, strength);
+            SlapFx.Burst(point, strength);
         }
 
         private static void EnsureHost()

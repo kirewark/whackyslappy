@@ -14,6 +14,22 @@ namespace WhackySlappy.Core
         private static bool m_baseMissingLogged;
 
         /// <summary>
+        /// Same material with an ink outline, for characters and the glove.
+        /// jelly = 1 lets a slap ripple through the surface.
+        /// </summary>
+        public static Material CreateInk(float width, float jelly)
+        {
+            Material mat = Create();
+            Shader ink = Resources.Load<Shader>("Shaders/ToonOutline");
+            if (mat == null || ink == null)
+                return mat;
+            mat.shader = ink;
+            mat.SetFloat("_OutlineWidth", width);
+            mat.SetFloat("_Jelly", jelly);
+            return mat;
+        }
+
+        /// <summary>
         /// Returns a new Material instance based on Resources/DefaultLit.
         /// Never returns the cached base itself, so callers can tint their copy.
         /// </summary>

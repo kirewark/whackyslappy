@@ -27,6 +27,7 @@ namespace WhackySlappy.Core
         [SerializeField] private NpcSpawner m_spawner;
 
         // ---- Card palette: the PauseOverlay launch-card colours ----
+        private static readonly Color kLetterInk = new Color(0.20f, 0.09f, 0.22f);
         private static readonly Color kDimColor = new Color(0f, 0f, 0f, 0.55f);
         private static readonly Color kCardFaceColor = new Color(1.00f, 0.97f, 0.88f);
         private static readonly Color kCardEdgeColor = new Color(0.14f, 0.11f, 0.09f);
@@ -315,15 +316,15 @@ namespace WhackySlappy.Core
             float bandPadX = cardW * 0.06f;
             Rect bandRect = new Rect(cardX + bandPadX, y, cardW - 2f * bandPadX, bandH);
             UiShapes.DrawRoundedRect(bandRect, kBandGoldColor, kCornerPx - 8);
-            GUI.Label(bandRect, kTitle, m_titleStyle);
+            ChunkyText.Draw(bandRect.center, Mathf.Min(fTitle * 0.95f, bandRect.height * 0.55f), kTitle, Color.white, kLetterInk, 0.03f);
             y += bandH + gapTitle;
 
             // The three stat lines: kills, total slaps, round time.
-            GUI.Label(new Rect(cardX, y, cardW, statH), m_killsLine, m_statStyle);
+            ChunkyText.Draw(new Vector2(cardX + cardW * 0.5f, y + statH * 0.5f), fStat * 0.85f, m_killsLine, kRowInk, Color.clear, 0f, 0f);
             y += statH + gapStat;
-            GUI.Label(new Rect(cardX, y, cardW, statH), m_slapsLine, m_statStyle);
+            ChunkyText.Draw(new Vector2(cardX + cardW * 0.5f, y + statH * 0.5f), fStat * 0.85f, m_slapsLine, kRowInk, Color.clear, 0f, 0f);
             y += statH + gapStat;
-            GUI.Label(new Rect(cardX, y, cardW, statH), m_timeLine, m_statStyle);
+            ChunkyText.Draw(new Vector2(cardX + cardW * 0.5f, y + statH * 0.5f), fStat * 0.85f, m_timeLine, kRowInk, Color.clear, 0f, 0f);
             y += statH + gapWink;
 
             // The wink line, then the restart pill.
@@ -333,7 +334,7 @@ namespace WhackySlappy.Core
             float pillW = cardW * 0.56f;
             Rect pillRect = new Rect(cardX + (cardW - pillW) * 0.5f, y, pillW, hintH);
             UiShapes.DrawPill(pillRect, kBandGoldColor);
-            GUI.Label(pillRect, kHintRestart, m_hintStyle);
+            ChunkyText.Draw(pillRect.center, fHint * 0.75f, kHintRestart, Color.white, kLetterInk, 0f, 0f);
         }
 
         private void BuildStyles(float h)

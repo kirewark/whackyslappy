@@ -2274,10 +2274,14 @@ namespace WhackySlappy.NPC
             // shirt and hatIndex; hasHat says whether this NPC wears a
             // hat at all (3 of every 5 do).
             NpcLook.Next(out Color shirt, out Color skin, out Color hat, out int hatIndex, out bool hasHat);
-            var bodyMat = DefaultLitMaterial.Create();
+            ToonMeshes.Swap(body, ToonMeshes.Torso());
+            NpcLook.Outfit(shirt, out Color pants, out Color shoes);
+            var bodyMat = DefaultLitMaterial.CreateInk(0.012f, 1f);
             if (bodyMat != null)
             {
                 bodyMat.color = shirt;
+                bodyMat.SetColor("_TrimColor", pants);
+                bodyMat.SetFloat("_TrimHeight", 0.30f);
                 body.GetComponent<Renderer>().material = bodyMat;
             }
 
@@ -2287,7 +2291,8 @@ namespace WhackySlappy.NPC
             head.transform.localPosition = new Vector3(0, 1f, 0);
             head.transform.localScale = new Vector3(0.6f, 0.6f, 0.6f);
             head.layer = GameLayers.NPC;
-            var headMat = DefaultLitMaterial.Create();
+            ToonMeshes.Swap(head, ToonMeshes.Head());
+            var headMat = DefaultLitMaterial.CreateInk(0.012f, 1f);
             if (headMat != null)
             {
                 headMat.color = skin;
@@ -2338,7 +2343,9 @@ namespace WhackySlappy.NPC
                     Mathf.Clamp01(limbColor.b * 1.15f + 0.05f),
                     limbColor.a);
             }
-            NpcBodyBuilder.AddLimbs(go, limbMat, body.transform);
+            if (limbMat != null)
+                limbMat.SetFloat("_TrimHeight", 0f);
+            NpcBodyBuilder.AddLimbs(go, limbMat, body.transform, skin, pants, shoes);
 
             // Cartoon shirt pattern on the torso only: white / near-white
             // stripes, so the per-NPC shirt tint above keeps supplying the
@@ -2388,6 +2395,7 @@ namespace WhackySlappy.NPC
             Transform hatRoot = null;
             if (hasHat)
                 hatRoot = NpcLook.AddHat(head.transform, shirt, hatIndex);
+            NpcLook.AddFeatures(head.transform, headMat, skin, hasHat);
 
             // Plan A4: snap feet to y=0 on spawn. The foot level sits
             // kFeetBelowRoot below the pivot (the legs reach there, the
