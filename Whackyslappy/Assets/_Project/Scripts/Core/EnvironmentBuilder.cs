@@ -19,46 +19,16 @@ namespace WhackySlappy.Core
     /// </summary>
     public static class EnvironmentBuilder
     {
-        // Tuning values live here as constants because a static builder
-        // has no Inspector (same style as GameBootstrap.FloorSize).
-        // Sky and fog are deliberately CLOSE but not identical: fog is
-        // the horizon haze band, the camera clear colour the sky just
-        // above it — close enough that fogged geometry melts into the
-        // sky without a visible seam. No skybox material and no sky
-        // dome: the earlier emission-keyword dome created a shader
-        // variant WebGL builds strip, rendering BLACK over the clear
-        // colour.
-        // Cheerful cartoon daylight: a brighter, warmer blue zenith —
-        // the old mid-blue read as flat empty fog — over a warm pale
-        // horizon haze, so the cloud dressing (SkyDressing) reads as a
-        // sunny sky. HorizonHaze stays CLOSE to SkyColor (rule above:
-        // fogged geometry melts in without a seam; still no skybox and
-        // no sky dome).
-        private static readonly Color SkyColor = new Color(0.56f, 0.74f, 0.95f);
-        private static readonly Color HorizonHaze = new Color(0.80f, 0.86f, 0.92f);
-        private static readonly Color AmbientSky = new Color(0.46f, 0.56f, 0.70f);
-        // Ambient trilight: ground bounce is a PALE BLUE-GREY, not the
-        // old warm brown — the old dark warm ground colour made cloud
-        // undersides, NPC chins and fence-rail undersides read mud-brown.
-        // Equator neutral, sky unchanged.
-        private static readonly Color AmbientEquator = new Color(0.60f, 0.61f, 0.60f);
-        private static readonly Color AmbientGround = new Color(0.46f, 0.49f, 0.52f);
-        private static readonly Color SunColor = new Color(1.0f, 0.92f, 0.80f);
-        // V9 warm pass: turf bands, flecks and the meadow plane move a
-        // little warmer and yellower so the field reads as sunlit
-        // meadow instead of flat mid-green (VISUAL_PASS V9 turf).
-        private static readonly Color GrassLightGreen = new Color(0.48f, 0.70f, 0.28f);
-        private static readonly Color GrassDarkGreen = new Color(0.42f, 0.64f, 0.24f);
-        private static readonly Color FleckLight = new Color(0.60f, 0.80f, 0.32f);
-        private static readonly Color FleckDark = new Color(0.36f, 0.54f, 0.20f);
-        private static readonly Color MeadowColor = new Color(0.42f, 0.62f, 0.24f);
-        private static readonly Color PathColor = new Color(0.60f, 0.45f, 0.28f);
-        // Spawn-house palette (Phase 3): a shack just outside the south
-        // arena edge that NPCs walk out of. The door panel is almost pure
-        // black so it reads as a dark opening even unlit from inside.
-        private static readonly Color HouseWallColor = new Color(0.62f, 0.46f, 0.32f);
-        private static readonly Color HouseRoofColor = new Color(0.36f, 0.22f, 0.18f);
-        private static readonly Color DoorBlackColor = new Color(0.03f, 0.03f, 0.03f);
+        private const float SunPitch = 40f;
+        private const float SunYaw = 320f;
+        private const float GroundPlaneSize = 60f; // the hills take over past 25 m
+        private static readonly Color AmbientFlat = new Color(0.62f, 0.68f, 0.76f);
+        private static readonly Color PathColor = new Color(0.80f, 0.64f, 0.44f);
+        private static readonly Color HouseWallColor = new Color(0.98f, 0.90f, 0.74f);
+        private static readonly Color HouseTrimColor = new Color(0.52f, 0.33f, 0.24f);
+        private static readonly Color HouseRoofColor = new Color(0.86f, 0.34f, 0.26f);
+        private static readonly Color DoorBlackColor = new Color(0.10f, 0.05f, 0.09f);
+        private static readonly Color WindowColor = new Color(0.55f, 0.84f, 0.95f);
 
         /// <summary>
         /// Point just inside the spawn-house doorway where NPCs appear
@@ -74,59 +44,6 @@ namespace WhackySlappy.Core
         /// </summary>
         public static Vector3 SpawnDoorForward { get; private set; }
 
-        // Fog spans the park: near props stay crisp, far geometry melts
-        // into the haze. The end is pulled out to 240 m because the sky
-        // dressing (clouds, sun disc) sits at 120-190 m: the far clouds
-        // blend into the haze instead of ending in a hard edge.
-        private const float FogStart = 25f;
-        private const float FogEnd = 240f;
-        // Far plane for every camera: covers the sky dressing (clouds at
-        // 120..190 m, sun disc at 220 m); ground past it is far beyond
-        // the fog end (opaque at 240 m) so any clipping is invisible.
-        private const float CameraFarPlane = 500f;
-        private const float SunIntensity = 0.85f;
-        // With fog end at 240 m the plane edge must stay fogged out:
-        // 800 m wide, so even its corners (~566 m) sit past the fog.
-        private const float GroundPlaneSize = 800f;
-        // One grass texture tile spans 8 m of world, so the light/dark
-        // mowing bands baked two-per-tile are about 4 m wide in world space.
-        private const float GrassTileWorldSize = 8f;
-
-        // V9 field patches: six small, very soft colour patches on the
-        // arena floor so the field never reads as one flat green. Each
-        // patch is a squashed cylinder (the ParkHorizon MeadowPatch
-        // pattern); the CombineInto call in Build merges all six into
-        // ONE mesh with ONE material: 1 draw call total. The slab is
-        // 4 cm tall and centred on the floor top (y = 0): top face at
-        // +0.02, bottom face at -0.02 buried in the floor. No face is
-        // coplanar with the floor top, so nothing z-fights.
-        //
-        // Layout: deterministic, exact 60 degree angular slots (no
-        // jitter), ring distance 9..13 m, disc radius 2.5..4.0 m.
-        // Non-overlap proof: two points 60 degrees apart on ring radii
-        // a, b in [9,13] are sqrt(a^2+b^2-a*b) >= 9.0 m apart (the
-        // expression is minimised at a = b = 9), and the largest radius
-        // sum is 4.0 + 4.0 = 8.0 m, so EVERY pair keeps an edge gap of
-        // at least 1.0 m. The farthest disc edge is 13 + 4 = 17 m from
-        // the centre: inside the 20 m floor half and >= 2.4 m clear of
-        // the fence line (0.6 m inside the wall face).
-        private const int FieldPatchCount = 6;
-        // Ring distance (m from the arena centre) and disc radius (m)
-        // per patch; index = angular slot (i * 60 degrees). Must stay
-        // FieldPatchCount long. Ring distance stays in 9..13 m and the
-        // radius in 2.5..4.0 m so the proof above holds.
-        private static readonly float[] FieldPatchRingDist =
-            new float[] { 9f, 13f, 10f, 12f, 9.5f, 11f };
-        private static readonly float[] FieldPatchRadius =
-            new float[] { 4f, 2.5f, 3.5f, 3f, 4f, 3f };
-        private const float FieldPatchY = 0f;            // slab centre = floor top
-        private const float FieldPatchThick = 0.04f;     // world slab height
-        private const float FieldPatchEdgeMargin = 0.5f; // whole disc stays inside the floor
-        // Soft tonal shift, not a stain: +0.03 per channel over the
-        // light mow band (0.48, 0.70, 0.28), so each disc reads as a
-        // slightly different patch of turf, not a stain.
-        private static readonly Color FieldPatchColor = new Color(0.51f, 0.73f, 0.31f);
-
         /// <summary>
         /// Applies sky, ambient and fog settings, and adds the grass floor
         /// look, the meadow ground plane, a path border, the soft field
@@ -134,94 +51,35 @@ namespace WhackySlappy.Core
         /// </summary>
         public static void Build(GameObject arenaRoot)
         {
-            ApplySky(arenaRoot);
-            ApplyAmbientAndFog();
-            Light sunLight = EnsureSun(arenaRoot);
-            ApplyFloorLook(arenaRoot);
-            CreateGroundPlane(arenaRoot);
-            CreatePathBorder(arenaRoot);
-            CreateFieldPatches(arenaRoot);
+            Light sun = EnsureSun(arenaRoot);
+            SkyDressing.Build();
+            WorldFx.Create(arenaRoot, sun);
+            Camera[] cameras = Camera.allCameras;
+            for (int c = 0; c < cameras.Length; c++)
+                CameraFx.Attach(cameras[c]);
+            // Haze lives in the shaders (WsHaze), so built-in fog is off.
+            RenderSettings.fog = false;
+            RenderSettings.ambientMode = AmbientMode.Flat;
+            RenderSettings.ambientLight = AmbientFlat;
+
+            PaintGround(arenaRoot);
             GrassTufts.Build(arenaRoot, GraphicsQuality.Level);
             ArenaProps.Build(arenaRoot);
             ArenaDressing.Build(arenaRoot);
             ParkHorizon.Build(arenaRoot);
 
             // Small NPC spawn house just outside the south floor edge;
-            // publishes the doorway point for NpcSpawner. It is not a
-            // CombineInto root below, so the prop chunker ignores it.
+            // publishes the doorway point for NpcSpawner.
             BuildSpawnHouse(arenaRoot.transform, GameBootstrap.FloorHalf);
 
-            // Phase 3a: batching is off, so merge same-colour props into
-            // chunks once every builder above has run; grass is already chunked.
-            CombineInto(arenaRoot, "PathBorder", true, "PathStrip_");
-            // The six field patches share one colour, so this merges
-            // them into ONE chunk with ONE material: 1 draw call total.
-            // The "_" prefix keeps the merged chunk ("FieldPatches_
-            // Chunk0") from re-matching on a second Build call.
-            CombineInto(arenaRoot, "FieldPatches", false, "FieldPatch_");
-            CombineInto(arenaRoot, "ArenaProps", false,
-                "FencePost", "FenceRail", "FlowerStem", "Flower_");
+            // Batching is off, so merge same-colour props into chunks.
+            CombineInto(arenaRoot, "ArenaProps", true, "FencePost", "FenceRail");
             CombineInto(arenaRoot, "ArenaProps", true, "Tree_");
-            CombineInto(arenaRoot, "Horizon", true, "MeadowPatch");
-            CombineInto(arenaRoot, "Horizon", false, "TreeTrunk");
-
-            // The cartoon sky: a sun disc + halo aligned with the
-            // light's own rotation, chunky billboard clouds drifting on
-            // one wind vector (wrapping inside the arena, faded at the
-            // wrap edge), and motes near the meadow on the High tier.
-            // Each cloud is one merged mesh, so the whole sky stays
-            // inside its draw-call budget and outside the CombineInto
-            // chunking above.
-            SkyDressing.Build(arenaRoot, sunLight, GraphicsQuality.Level);
         }
 
         /// <summary>
-        /// Removes any skybox material and makes every camera clear to a
-        /// single plain sky colour. No dome mesh, no emission keyword,
-        /// no extra shader variant — a WebGL build with only the stock
-        /// lit variant still shows the clear colour. Far planes are
-        /// raised to CameraFarPlane so the horizon and the sky dressing
-        /// never clip.
-        /// </summary>
-        private static void ApplySky(GameObject arenaRoot)
-        {
-            RenderSettings.skybox = null;
-
-            Camera[] cameras = Camera.allCameras;
-            for (int i = 0; i < cameras.Length; i++)
-            {
-                cameras[i].clearFlags = CameraClearFlags.SolidColor;
-                cameras[i].backgroundColor = SkyColor;
-                if (cameras[i].farClipPlane < CameraFarPlane)
-                    cameras[i].farClipPlane = CameraFarPlane;
-            }
-        }
-
-        /// <summary>
-        /// Trilight ambient light plus linear fog. The fog colour is
-        /// close to the camera clear colour, so the hills and the 800 m
-        /// meadow plane fade out before
-        /// their edges ever show against the sky.
-        /// </summary>
-        private static void ApplyAmbientAndFog()
-        {
-            RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = AmbientSky;
-            RenderSettings.ambientEquatorColor = AmbientEquator;
-            RenderSettings.ambientGroundColor = AmbientGround;
-
-            RenderSettings.fog = true;
-            RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = HorizonHaze;
-            RenderSettings.fogStartDistance = FogStart;
-            RenderSettings.fogEndDistance = FogEnd;
-        }
-
-        /// <summary>
-        /// Creates the warm directional sun if none exists, otherwise
-        /// only re-tunes the existing one. Parented under arenaRoot.
-        /// Returns the light so callers (the sky dressing) can align
-        /// their own visuals with the shadows it casts.
+        /// One warm sun, ahead and to the right of the start view: it rims
+        /// the characters, lights the grass from behind and throws long shadows.
         /// </summary>
         private static Light EnsureSun(GameObject arenaRoot)
         {
@@ -230,276 +88,44 @@ namespace WhackySlappy.Core
             {
                 var sunObj = new GameObject("Sun");
                 sunObj.transform.SetParent(arenaRoot.transform, false);
-                sunObj.transform.position = new Vector3(0f, 10f, 0f);
-                sunObj.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
                 sun = sunObj.AddComponent<Light>();
                 sun.type = LightType.Directional;
-                sun.shadows = LightShadows.Soft;
             }
-
-            sun.color = SunColor;
-            sun.intensity = SunIntensity;
+            sun.transform.rotation = Quaternion.Euler(SunPitch, SunYaw, 0f);
+            sun.shadows = LightShadows.Soft;
+            sun.shadowBias = 0.03f;
+            sun.shadowNormalBias = 0.25f;
+            sun.color = Color.white; // the shaders carry the sun colour
+            sun.intensity = 1f;
             return sun;
         }
 
         /// <summary>
-        /// Replaces the floor's texture with procedural grass (base greens,
-        /// blade flecks and faint mowing bands). Only the renderer material
-        /// is touched; the collider and size stay as-is.
+        /// Gives the floor the painted lawn, hides the old orange edge strips
+        /// and lays a wide meadow plane under everything.
         /// </summary>
-        private static void ApplyFloorLook(GameObject arenaRoot)
+        private static void PaintGround(GameObject arenaRoot)
         {
-            Transform floorTf = arenaRoot.transform.Find("Floor");
-            if (floorTf == null)
-            {
-                Debug.LogWarning("[EnvironmentBuilder] Floor object not found; skipped grass texture.");
+            Shader shader = Resources.Load<Shader>("Shaders/Ground");
+            if (shader == null)
                 return;
-            }
-
-            var floorRenderer = floorTf.GetComponent<MeshRenderer>();
-            if (floorRenderer == null)
-                return;
-
-            // renderer.material gives a per-object instance, so the shared
-            // primitive material is never modified (repo material pattern).
-            Material floorMat = floorRenderer.material;
-            floorMat.mainTexture = MakeGrassTexture();
-            // GrassTileWorldSize (8 m) spans one tile, so flecks and the
-            // ~4 m mowing bands keep the same world size on any arena size.
-            floorMat.mainTextureScale = new Vector2(
-                GameBootstrap.FloorSize / GrassTileWorldSize,
-                GameBootstrap.FloorSize / GrassTileWorldSize);
-        }
-
-        /// <summary>
-        /// 128x128 procedural grass tile: the two cartoon greens alternate
-        /// as faint full-tile mowing bands (two per tile), a smooth seeded
-        /// value-noise blotch adds large-scale variation, and random light
-        /// or dark flecks read as blades. Fully deterministic; the noise
-        /// grid indices wrap so the tile is seamless.
-        /// </summary>
-        private static Texture2D MakeGrassTexture()
-        {
-            const int Size = 128;
-            const int BlotchCells = 8;
-
-            var rng = new System.Random(20261125);
-            var blotch = new float[BlotchCells, BlotchCells];
-            for (int by = 0; by < BlotchCells; by++)
-                for (int bx = 0; bx < BlotchCells; bx++)
-                    blotch[bx, by] = (float)rng.NextDouble();
-
-            var tex = new Texture2D(Size, Size, TextureFormat.RGB24, true);
-            tex.filterMode = FilterMode.Bilinear;
-            tex.wrapMode = TextureWrapMode.Repeat;
-
-            var pixels = new Color32[Size * Size];
-            for (int y = 0; y < Size; y++)
+            var mat = new Material(shader);
+            foreach (MeshRenderer r in arenaRoot.GetComponentsInChildren<MeshRenderer>())
             {
-                for (int x = 0; x < Size; x++)
-                {
-                    // Two mowing bands per tile: hard edges read as a
-                    // mown-lawn stripe in the cartoon palette.
-                    bool lightBand = ((int)(x * 2f / Size)) % 2 == 0;
-                    Color c = lightBand ? GrassLightGreen : GrassDarkGreen;
-
-                    float b = SampleTilingNoise(blotch, BlotchCells, x, y, Size) - 0.5f;
-                    c += new Color(b, b, b, 0f) * 0.12f;
-
-                    double r = rng.NextDouble();
-                    if (r < 0.12)
-                        c = Color.Lerp(c, FleckLight, 0.45f);
-                    else if (r > 0.88)
-                        c = Color.Lerp(c, FleckDark, 0.45f);
-
-                    pixels[y * Size + x] = c;
-                }
+                if (r.name == "Floor")
+                    r.sharedMaterial = mat;
+                else if (r.name.StartsWith("FloorEdge", System.StringComparison.Ordinal))
+                    r.enabled = false;
             }
-            tex.SetPixels32(pixels);
-            tex.Apply();
-            return tex;
-        }
-
-        /// <summary>
-        /// Bilinear sample of a small seeded random grid whose indices wrap
-        /// at the grid edge, so the noise tiles seamlessly across the whole
-        /// texture (Mathf.PerlinNoise alone does not tile at small scales).
-        /// </summary>
-        private static float SampleTilingNoise(float[,] values, int cells, int x, int y, int size)
-        {
-            float gx = x * (cells / (float)size);
-            float gy = y * (cells / (float)size);
-            int x0 = Mathf.FloorToInt(gx) % cells;
-            int y0 = Mathf.FloorToInt(gy) % cells;
-            int x1 = (x0 + 1) % cells;
-            int y1 = (y0 + 1) % cells;
-
-            float tx = gx - Mathf.FloorToInt(gx);
-            float ty = gy - Mathf.FloorToInt(gy);
-            tx = tx * tx * (3f - 2f * tx); // smoothstep so blotches have no creases
-            ty = ty * ty * (3f - 2f * ty);
-
-            float a = Mathf.Lerp(values[x0, y0], values[x1, y0], tx);
-            float b = Mathf.Lerp(values[x0, y1], values[x1, y1], tx);
-            return Mathf.Lerp(a, b, ty);
-        }
-
-        /// <summary>
-        /// Wide plain meadow-green plane (no texture: low contrast, so the
-        /// tiled grass inside the arena reads as a mown lawn). Visual only:
-        /// its collider is removed and its top face sits just under the
-        /// floor top (y = -0.05). 800 m wide so its far edge sits well
-        /// beyond the fog end (200 m) and never shows a hard line.
-        /// </summary>
-        private static void CreateGroundPlane(GameObject arenaRoot)
-        {
-            // Guard against a second call duplicating the plane.
             if (arenaRoot.transform.Find("GroundPlane") != null)
                 return;
-
             var ground = GameObject.CreatePrimitive(PrimitiveType.Cube);
             ground.name = "GroundPlane";
             ground.transform.SetParent(arenaRoot.transform, false);
-            ground.transform.position = new Vector3(0f, -0.1f, 0f);
+            ground.transform.position = new Vector3(0f, -0.08f, 0f);
             ground.transform.localScale = new Vector3(GroundPlaneSize, 0.1f, GroundPlaneSize);
-
-            // DestroyImmediate: this runs at scene init, before the first
-            // physics step, so the huge BoxCollider must be gone at once.
-            var groundCollider = ground.GetComponent<Collider>();
-            if (groundCollider != null)
-                Object.DestroyImmediate(groundCollider);
-
-            // Standard-shader base from DefaultLitMaterial (repo pattern: no
-            // Shader.Find, no copy of the primitive's stripped built-in).
-            var mat = DefaultLitMaterial.Create();
-            if (mat != null)
-            {
-                mat.color = MeadowColor;
-                ground.GetComponent<MeshRenderer>().material = mat;
-            }
-        }
-
-        /// <summary>
-        /// Thin warm-brown mown-path strip hugging the arena edge, sitting
-        /// above the meadow plane and below the floor top. Visual only:
-        /// every collider is destroyed and the four strips share one
-        /// material instance.
-        /// </summary>
-        private static void CreatePathBorder(GameObject arenaRoot)
-        {
-            if (arenaRoot.transform.Find("PathBorder") != null)
-                return;
-
-            var border = new GameObject("PathBorder");
-            border.transform.SetParent(arenaRoot.transform, false);
-
-            var half = GameBootstrap.FloorHalf;
-            const float Offset = 1.1f; // strip centre distance from the arena edge
-            const float Width = 1.4f;
-            const float StripY = -0.03f; // below the floor top (0), above the meadow (-0.05)
-
-            Vector3[] positions =
-            {
-                new Vector3(0f, StripY, half + Offset), new Vector3(0f, StripY, -(half + Offset)),
-                new Vector3(half + Offset, StripY, 0f), new Vector3(-(half + Offset), StripY, 0f)
-            };
-            Vector3[] scales =
-            {
-                new Vector3(GameBootstrap.FloorSize + 2f * Width, 0.05f, Width),
-                new Vector3(GameBootstrap.FloorSize + 2f * Width, 0.05f, Width),
-                new Vector3(Width, 0.05f, GameBootstrap.FloorSize),
-                new Vector3(Width, 0.05f, GameBootstrap.FloorSize)
-            };
-
-            Material pathMat = DefaultLitMaterial.Create();
-            if (pathMat != null)
-                pathMat.color = PathColor;
-
-            for (int i = 0; i < 4; i++)
-            {
-                var strip = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                strip.name = "PathStrip_" + i;
-                strip.transform.SetParent(border.transform, false);
-                strip.transform.position = positions[i];
-                strip.transform.localScale = scales[i];
-
-                var stripCollider = strip.GetComponent<Collider>();
-                if (stripCollider != null)
-                    Object.DestroyImmediate(stripCollider);
-
-                if (pathMat != null)
-                    strip.GetComponent<MeshRenderer>().material = pathMat;
-            }
-        }
-
-        /// <summary>
-        /// V9: six small, very soft colour patches on the arena floor so
-        /// the field never reads as one flat green. Each patch is a
-        /// squashed cylinder (the ParkHorizon MeadowPatch pattern) in an
-        /// exact 60 degree ring 9-13 m from the arena centre; the tables
-        /// above prove no two discs overlap. Visual only: colliders
-        /// are destroyed, shadows stay off, and the whole disc is kept
-        /// inside the arena square. Build merges the six into ONE mesh
-        /// with ONE material (1 draw call) via CombineInto.
-        /// </summary>
-        private static void CreateFieldPatches(GameObject arenaRoot)
-        {
-            if (arenaRoot == null)
-                return;
-            if (arenaRoot.transform.Find("FieldPatches") != null)
-                return;
-
-            var patches = new GameObject("FieldPatches");
-            patches.transform.SetParent(arenaRoot.transform, false);
-
-            // One material instance for all six discs; CombineInto
-            // buckets them by colour into a single merged chunk.
-            Material patchMat = DefaultLitMaterial.Create();
-            if (patchMat != null)
-                patchMat.color = FieldPatchColor;
-
-            float half = GameBootstrap.FloorHalf;
-
-            for (int i = 0; i < FieldPatchCount; i++)
-            {
-                // Exact 60 degree angular slot; ring distance and disc
-                // radius come from the tables above. The worst-case pair
-                // distance (9.0 m) minus the worst-case radius sum
-                // (8.0 m) keeps every pair at least 1.0 m apart, so no
-                // two discs overlap for any table values.
-                float angle = i * (Mathf.PI * 2f / FieldPatchCount);
-                float dist = FieldPatchRingDist[i];
-                float r = FieldPatchRadius[i];
-                float cx = Mathf.Cos(angle) * dist;
-                float cz = Mathf.Sin(angle) * dist;
-
-                // Clamp against the arena SQUARE (rule: max(|x|,|z|)
-                // plus radius plus margin), never one axis alone: the
-                // whole disc stays on the floor, off the path border.
-                // Never fires with the table values (farthest edge is
-                // 15 m, the tightest limit is 15.5 m); kept as a guard.
-                float limit = half - FieldPatchEdgeMargin - r;
-                cx = Mathf.Clamp(cx, -limit, limit);
-                cz = Mathf.Clamp(cz, -limit, limit);
-
-                var patch = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                patch.name = "FieldPatch_" + i;
-                patch.transform.SetParent(patches.transform, false);
-                patch.transform.position = new Vector3(cx, FieldPatchY, cz);
-                // Native cylinder is 2 m tall, so scale.y is half the
-                // world height: the slab spans y -0.02 .. +0.02 around
-                // the floor top (y = 0); the buried half is hidden by
-                // the floor and no face is coplanar with it.
-                patch.transform.localScale = new Vector3(
-                    r * 2f, FieldPatchThick * 0.5f, r * 2f);
-
-                var patchCollider = patch.GetComponent<Collider>();
-                if (patchCollider != null)
-                    Object.DestroyImmediate(patchCollider);
-
-                if (patchMat != null)
-                    patch.GetComponent<MeshRenderer>().sharedMaterial = patchMat;
-            }
+            Object.DestroyImmediate(ground.GetComponent<Collider>());
+            ground.GetComponent<MeshRenderer>().sharedMaterial = mat;
         }
 
         /// <summary>
@@ -699,8 +325,79 @@ namespace WhackySlappy.Core
                 door.AddComponent<BoxCollider>();
 
             // Point just inside the doorway at NPC body spawn height.
+            DressHouse(house.transform, centreZ, frontWallZ);
+
             SpawnDoorPosition = new Vector3(0f, 1f, centreZ - 0.7f);
             SpawnDoorForward = Vector3.back;
+        }
+
+        /// <summary>Gable roof, beams, windows and chimney. Looks only: no colliders.</summary>
+        private static void DressHouse(Transform house, float centreZ, float frontZ)
+        {
+            float face = frontZ - HouseWallThick * 0.5f;
+            float w = HouseWidth * 0.5f;
+            Vector3 eaves = new Vector3(0f, HouseWallHeight + 0.15f, centreZ);
+            AddHouseMesh(house, "Gable", GableMesh(w, 1.9f, HouseDepth * 0.5f), eaves, HouseWallColor);
+            foreach (int side in new[] { -1, 1 })
+            {
+                float len = Mathf.Sqrt((w + 0.45f) * (w + 0.45f) + 2.25f * 2.25f);
+                GameObject slab = Trim(house, "RoofSlab", eaves + new Vector3(side * (w + 0.45f) * 0.5f, 0.98f, -0.05f),
+                    new Vector3(len, 0.20f, HouseDepth + 0.9f), HouseRoofColor);
+                slab.transform.rotation = Quaternion.Euler(0f, 0f, -side * Mathf.Atan2(2.25f, w + 0.45f) * Mathf.Rad2Deg);
+                Trim(house, "Post", new Vector3(side * (w - 0.10f), 1.5f, face - 0.03f),
+                    new Vector3(0.22f, 3.1f, 0.12f), HouseTrimColor);
+                Trim(house, "DoorPost", new Vector3(side * (HouseDoorWidth * 0.5f + 0.06f), HouseDoorHeight * 0.5f, face - 0.05f),
+                    new Vector3(0.18f, HouseDoorHeight, 0.16f), HouseTrimColor);
+                float wx = side * (HouseDoorWidth * 0.5f + 0.62f);
+                Trim(house, "WindowFrame", new Vector3(wx, 1.75f, face - 0.02f), new Vector3(0.66f, 0.86f, 0.08f), HouseTrimColor);
+                Trim(house, "Window", new Vector3(wx, 1.75f, face - 0.05f), new Vector3(0.50f, 0.70f, 0.06f), WindowColor);
+                Trim(house, "WindowBar", new Vector3(wx, 1.75f, face - 0.08f), new Vector3(0.05f, 0.70f, 0.05f), HouseTrimColor);
+                Trim(house, "FlowerBox", new Vector3(wx, 1.22f, face - 0.14f), new Vector3(0.70f, 0.18f, 0.22f), HouseRoofColor);
+                for (int f = 0; f < 4; f++)
+                {
+                    GameObject bloom = Trim(house, "Bloom", new Vector3(wx - 0.24f + f * 0.16f, 1.37f, face - 0.16f),
+                        Vector3.one * 0.17f, f % 2 == 0 ? new Color(1f, 0.55f, 0.66f) : new Color(1f, 0.86f, 0.35f));
+                    ToonMeshes.Swap(bloom, ToonMeshes.Ball());
+                }
+            }
+            Trim(house, "Lintel", new Vector3(0f, HouseDoorHeight + 0.08f, face - 0.06f),
+                new Vector3(HouseDoorWidth + 0.42f, 0.20f, 0.20f), HouseTrimColor);
+            Trim(house, "Beam", new Vector3(0f, HouseWallHeight + 0.14f, face - 0.04f),
+                new Vector3(HouseWidth + 0.1f, 0.20f, 0.16f), HouseTrimColor);
+            GameObject round = Trim(house, "RoundWindow", new Vector3(0f, HouseWallHeight + 0.95f, face - 0.02f),
+                new Vector3(0.74f, 0.74f, 0.10f), HouseTrimColor);
+            ToonMeshes.Swap(round, ToonMeshes.Ball());
+            GameObject pane = Trim(house, "RoundPane", new Vector3(0f, HouseWallHeight + 0.95f, face - 0.05f),
+                new Vector3(0.56f, 0.56f, 0.10f), WindowColor);
+            ToonMeshes.Swap(pane, ToonMeshes.Ball());
+            Trim(house, "Chimney", new Vector3(1.35f, HouseWallHeight + 1.75f, centreZ + 0.8f),
+                new Vector3(0.55f, 1.7f, 0.55f), HouseTrimColor);
+            Trim(house, "ChimneyCap", new Vector3(1.35f, HouseWallHeight + 2.65f, centreZ + 0.8f),
+                new Vector3(0.72f, 0.16f, 0.72f), HouseRoofColor);
+        }
+
+        private static GameObject Trim(Transform parent, string name, Vector3 pos, Vector3 size, Color color)
+        {
+            GameObject go = AddHouseBox(parent, "SpawnHouse_" + name, pos, size, color, GameLayers.Environment);
+            Object.DestroyImmediate(go.GetComponent<Collider>());
+            return go;
+        }
+
+        private static void AddHouseMesh(Transform parent, string name, Mesh mesh, Vector3 pos, Color color)
+        {
+            ToonMeshes.Swap(Trim(parent, name, pos, Vector3.one, color), mesh);
+        }
+
+        /// <summary>Triangular prism with its ridge along Z.</summary>
+        private static Mesh GableMesh(float halfW, float height, float halfD)
+        {
+            Vector3 a = new Vector3(-halfW, 0f, -halfD), b = new Vector3(halfW, 0f, -halfD), c = new Vector3(0f, height, -halfD);
+            Vector3 d = new Vector3(-halfW, 0f, halfD), e = new Vector3(halfW, 0f, halfD), f = new Vector3(0f, height, halfD);
+            var verts = new[] { a, c, b, d, e, f };
+            var mesh = new Mesh { name = "Gable", vertices = verts, uv = new Vector2[6], triangles = new[] { 0, 1, 2, 3, 4, 5 } };
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         /// <summary>

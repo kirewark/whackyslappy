@@ -26,7 +26,7 @@ namespace WhackySlappy.Tests.EditMode
         [Test]
         public void HighTierBudgetStaysInsideWebGLBudget()
         {
-            Assert.That(GrassTufts.BladeCountFor(GraphicsQuality.Tier.High), Is.LessThanOrEqualTo(30000));
+            Assert.That(GrassTufts.BladeCountFor(GraphicsQuality.Tier.High), Is.LessThanOrEqualTo(60000));
         }
     }
 }

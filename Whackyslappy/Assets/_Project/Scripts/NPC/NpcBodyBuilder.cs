@@ -48,13 +48,12 @@ namespace WhackySlappy.NPC
         // merges its grin: a merged mesh can only hang off one
         // transform, and the parts must ride their two separate jointed
         // limbs through ragdoll.
-        private const float ShoeWidth = 0.20f;
-        private const float ShoeHeight = 0.10f;
-        private const float ShoeDepth = 0.28f;
-        private const float ShoeToeForward = 0.05f;
-        private static readonly Color ShoeColour = new Color(0.22f, 0.16f, 0.14f);
-        private const float MittenRadius = 0.075f;
-        private static readonly Color MittenColour = new Color(0.95f, 0.90f, 0.82f);
+        private const float ShoeWidth = 0.25f;
+        private const float ShoeHeight = 0.18f;
+        private const float ShoeDepth = 0.38f;
+        private const float ShoeToeForward = 0.07f;
+        private const float MittenRadius = 0.105f;
+        private static readonly Color MittenColour = new Color(1.00f, 0.98f, 0.94f);
 
         // Mitten placement offset from the arm's bottom tip, in the
         // body's local frame: outward along X (away from the centre
@@ -65,7 +64,7 @@ namespace WhackySlappy.NPC
         // outward offset that clears the thigh is ~0.068; 0.075 leaves
         // +0.007 m at idle while the mitten still overlaps the
         // forearm's bottom cap, so it keeps reading as attached.
-        private const float MittenOutward = 0.075f;
+        private const float MittenOutward = 0.03f;
         private const float MittenForward = 0.02f;
 
         // Attachment points, relative to the npcRoot transform: the root
@@ -117,7 +116,8 @@ namespace WhackySlappy.NPC
         /// off the lower limbs, and turns off collisions between all body
         /// colliders.
         /// </summary>
-        public static void AddLimbs(GameObject npcRoot, Material material, Transform torso)
+        public static void AddLimbs(GameObject npcRoot, Material material, Transform torso,
+            Color skin, Color pants, Color shoes)
         {
             if (npcRoot == null)
             {
@@ -137,12 +137,15 @@ namespace WhackySlappy.NPC
             }
 
             // Left is -x, right is +x (character forward is +z).
+            Material skinMaterial = CreatePartMaterial(skin);
+            Material pantsMaterial = CreatePartMaterial(pants);
+
             Rigidbody leftUpperArm = BuildLimb(npcRoot, material, "Arm_L_Upper",
                 new Vector3(-ShoulderX, ShoulderY - ArmLength * 0.5f, 0f),
                 ArmRadius, ArmLength, ArmMass);
             AddJoint(leftUpperArm.gameObject, rootRigidbody, TopAnchor, 70f, 50f, -30f, 30f);
 
-            Rigidbody leftForearm = BuildLimb(npcRoot, material, "Arm_L_Lower",
+            Rigidbody leftForearm = BuildLimb(npcRoot, skinMaterial, "Arm_L_Lower",
                 new Vector3(-ShoulderX, ShoulderY - ArmLength - ArmLength * 0.5f + Overlap, 0f),
                 ArmRadius, ArmLength, ArmMass);
             AddJoint(leftForearm.gameObject, leftUpperArm, TopAnchor, 60f, 40f, -10f, 10f);
@@ -152,7 +155,7 @@ namespace WhackySlappy.NPC
                 ArmRadius, ArmLength, ArmMass);
             AddJoint(rightUpperArm.gameObject, rootRigidbody, TopAnchor, 70f, 50f, -30f, 30f);
 
-            Rigidbody rightForearm = BuildLimb(npcRoot, material, "Arm_R_Lower",
+            Rigidbody rightForearm = BuildLimb(npcRoot, skinMaterial, "Arm_R_Lower",
                 new Vector3(ShoulderX, ShoulderY - ArmLength - ArmLength * 0.5f + Overlap, 0f),
                 ArmRadius, ArmLength, ArmMass);
             AddJoint(rightForearm.gameObject, rightUpperArm, TopAnchor, 60f, 40f, -10f, 10f);
@@ -167,22 +170,22 @@ namespace WhackySlappy.NPC
             // placements.
             float legRadius = LegRadius * NpcLegThickScale;
 
-            Rigidbody leftThigh = BuildLimb(npcRoot, material, "Leg_L_Upper",
+            Rigidbody leftThigh = BuildLimb(npcRoot, pantsMaterial, "Leg_L_Upper",
                 new Vector3(-HipX, HipY - LegLength * 0.5f, 0f),
                 legRadius, LegLength, LegMass);
             AddJoint(leftThigh.gameObject, rootRigidbody, TopAnchor, 35f, 20f, -15f, 15f);
 
-            Rigidbody leftShin = BuildLimb(npcRoot, material, "Leg_L_Lower",
+            Rigidbody leftShin = BuildLimb(npcRoot, pantsMaterial, "Leg_L_Lower",
                 new Vector3(-HipX, HipY - LegLength - LegLength * 0.5f + Overlap, 0f),
                 legRadius, LegLength, LegMass);
             AddJoint(leftShin.gameObject, leftThigh, TopAnchor, 60f, 25f, -10f, 10f);
 
-            Rigidbody rightThigh = BuildLimb(npcRoot, material, "Leg_R_Upper",
+            Rigidbody rightThigh = BuildLimb(npcRoot, pantsMaterial, "Leg_R_Upper",
                 new Vector3(HipX, HipY - LegLength * 0.5f, 0f),
                 legRadius, LegLength, LegMass);
             AddJoint(rightThigh.gameObject, rootRigidbody, TopAnchor, 35f, 20f, -15f, 15f);
 
-            Rigidbody rightShin = BuildLimb(npcRoot, material, "Leg_R_Lower",
+            Rigidbody rightShin = BuildLimb(npcRoot, pantsMaterial, "Leg_R_Lower",
                 new Vector3(HipX, HipY - LegLength - LegLength * 0.5f + Overlap, 0f),
                 legRadius, LegLength, LegMass);
             AddJoint(rightShin.gameObject, rightThigh, TopAnchor, 60f, 25f, -10f, 10f);
@@ -192,7 +195,13 @@ namespace WhackySlappy.NPC
             // here so the lower limbs exist to parent to; both are
             // collider- and Rigidbody-free visuals, so the ignore pass
             // below never sees them and the rig count stays ten.
-            Material shoeMaterial = CreatePartMaterial(ShoeColour);
+            Material shoeMaterial = CreatePartMaterial(shoes);
+            if (shoeMaterial != null)
+            {
+                shoeMaterial.SetColor("_TrimColor", Color.white);
+                shoeMaterial.SetFloat("_TrimHeight", 0.30f);
+                shoeMaterial.SetFloat("_Glossiness", 0.45f);
+            }
             AddShoe(npcRoot, leftShin, "Shoe_L", shoeMaterial);
             AddShoe(npcRoot, rightShin, "Shoe_R", shoeMaterial);
             Material mittenMaterial = CreatePartMaterial(MittenColour);
@@ -284,6 +293,7 @@ namespace WhackySlappy.NPC
         {
             GameObject limb = GameObject.CreatePrimitive(PrimitiveType.Capsule);
             limb.name = limbName;
+            ToonMeshes.Swap(limb, ToonMeshes.Limb());
 
             // Place at its centre in world space before any physics is added.
             limb.transform.position = npcRoot.transform.position + centerLocal;
@@ -361,7 +371,7 @@ namespace WhackySlappy.NPC
         /// </summary>
         private static Material CreatePartMaterial(Color colour)
         {
-            Material material = DefaultLitMaterial.Create();
+            Material material = DefaultLitMaterial.CreateInk(0.012f, 1f);
             if (material != null)
             {
                 material.color = colour;
@@ -405,6 +415,7 @@ namespace WhackySlappy.NPC
 
             GameObject shoe = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             shoe.name = shoeName;
+            ToonMeshes.Swap(shoe, ToonMeshes.Shoe());
             shoe.transform.position = centre;
             shoe.transform.rotation = Quaternion.identity;
             shoe.transform.localScale =
@@ -420,6 +431,7 @@ namespace WhackySlappy.NPC
 
             // Keep the world placement and follow the leg from here on.
             shoe.transform.SetParent(shin.transform);
+            ToonMeshes.Absorb(shin.gameObject, shoe);
         }
 
         /// <summary>
@@ -463,6 +475,7 @@ namespace WhackySlappy.NPC
             }
 
             mitten.transform.SetParent(forearm.transform);
+            ToonMeshes.Absorb(forearm.gameObject, mitten);
         }
 
         /// <summary>

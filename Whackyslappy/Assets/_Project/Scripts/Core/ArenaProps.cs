@@ -77,8 +77,8 @@ namespace WhackySlappy.Core
             Mathf.PI * 2.5f * CanopyRepeatsPerMetre,
             Mathf.PI * 2.5f);
 
-        private static readonly Color FenceDark = new Color(0.40f, 0.25f, 0.14f);
-        private static readonly Color FenceLight = new Color(0.55f, 0.38f, 0.22f);
+        private static readonly Color FenceDark = new Color(0.93f, 0.88f, 0.78f);
+        private static readonly Color FenceLight = new Color(1.00f, 0.96f, 0.88f);
         private static readonly Color StemGreen = new Color(0.28f, 0.50f, 0.22f);
         private static readonly Color PetalRed = new Color(0.90f, 0.25f, 0.25f);
         private static readonly Color PetalYellow = new Color(0.95f, 0.80f, 0.25f);
@@ -105,7 +105,6 @@ namespace WhackySlappy.Core
             BuildTrees(root.transform, rng, spots);
             var solids = new List<Vector3>(spots);
             BuildRocks(root.transform, rng, solids);
-            BuildFlowers(root.transform, rng, solids);
         }
 
         /// <summary>
@@ -210,6 +209,7 @@ namespace WhackySlappy.Core
             float limit = GameBootstrap.FloorHalf - FenceInset
                 - TreeFenceClear - TreeCanopyMaxHalf;
 
+            var crowns = new FoliageBuilder(Seed);
             for (int i = 0; i < TreeCount; i++)
             {
                 if (!TryPlace(rng, spots, TreeKeepOut, TreeTreeSpacing, limit, out Vector3 pos))
@@ -218,6 +218,7 @@ namespace WhackySlappy.Core
 
                 var trunk = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
                 trunk.name = "Tree_" + i + "_Trunk";
+                ToonMeshes.Swap(trunk, ToonMeshes.Trunk());
                 trunk.transform.SetParent(parent, false);
                 // Sunk 0.1 m so the trunk base is buried.
                 trunk.transform.position = pos + new Vector3(0f, TrunkH * 0.5f - 0.1f, 0f);
@@ -251,24 +252,12 @@ namespace WhackySlappy.Core
                         jx += (float)(rng.NextDouble() - 0.5) * 0.24f;
                         jz += (float)(rng.NextDouble() - 0.5) * 0.24f;
                     }
-
-                    var leaf = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                    leaf.name = "Tree_" + i + "_Leaf" + p;
-                    leaf.transform.SetParent(parent, false);
-                    leaf.transform.position =
-                        new Vector3(pos.x + jx, cy, pos.z + jz);
-                    leaf.transform.localScale = new Vector3(d, d * 0.92f, d);
-                    leaf.layer = GameLayers.Environment;
-                    // Colliders only on trunks: a canopy collider at head
-                    // height would block the player away from the trunk.
-                    RemoveCollider(leaf);
-                    // Canopy texture per green tone (seed = tone index), so
-                    // the merged chunks stay one draw call per tone. The
-                    // white tint lets the texture carry the greens.
-                    Tint(leaf, Color.white,
-                        ProceduralTextures.Canopy(p % 3), CanopyTiling);
                 }
+                ParkHorizon.LeafColors(i, out Color dark, out Color light);
+                crowns.AddCrown(new Vector3(pos.x + jx, top + 0.42f * widest, pos.z + jz),
+                    widest * 1.25f, 110, dark, light);
             }
+            crowns.Build("Crowns", parent, true);
         }
 
         /// <summary>
@@ -305,6 +294,7 @@ namespace WhackySlappy.Core
 
                 var visual = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                 visual.name = "Rock_" + i + "_Mesh";
+                ToonMeshes.Swap(visual, ToonMeshes.Rock(i % 3));
                 visual.transform.SetParent(root.transform, false);
                 visual.transform.localPosition = Vector3.zero;
                 visual.transform.localScale = new Vector3(sx, sy, sz);
@@ -313,71 +303,9 @@ namespace WhackySlappy.Core
                 // the stretched visual collider would be a bad duplicate.
                 RemoveCollider(visual);
                 float g = Mathf.Lerp(0.45f, 0.65f, (float)rng.NextDouble());
-                Tint(visual, new Color(g, g, g * 1.04f));
+                Tint(visual, new Color(g * 1.12f, g * 1.10f, g * 1.16f));
 
                 avoid.Add(pos);
-            }
-        }
-
-        /// <summary>
-        /// FlowerClusterCount clusters of 3-5 tiny sphere blooms on thin
-        /// cylinder stems (red/yellow/pink). No colliders, shadows off.
-        /// </summary>
-        private static void BuildFlowers(Transform parent, System.Random rng, List<Vector3> avoid)
-        {
-            var own = new List<Vector3>();
-
-            for (int i = 0; i < FlowerClusterCount; i++)
-            {
-                if (!TryPlace(rng, avoid, FlowerKeepOut, FlowerFlowerSpacing, 16f, out Vector3 pos))
-                    continue;
-                own.Add(pos);
-
-                var cluster = new GameObject("Flowers_" + i);
-                cluster.transform.SetParent(parent, false);
-                cluster.transform.position = pos;
-
-                int blooms = rng.Next(3, 6);
-                for (int b = 0; b < blooms; b++)
-                {
-                    float ang = (float)(rng.NextDouble() * 2.0 - 1.0) * Mathf.PI;
-                    float off = 0.06f + (float)rng.NextDouble() * 0.22f;
-                    var at = new Vector3(Mathf.Cos(ang) * off, 0f, Mathf.Sin(ang) * off);
-
-                    float stemH = 0.2f + (float)rng.NextDouble() * 0.1f;
-                    var stem = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                    stem.name = "FlowerStem_" + i + "_" + b;
-                    stem.transform.SetParent(cluster.transform, false);
-                    // Cylinder primitive radius 0.5, height 2: halve scales
-                    // (stem radius 0.015 m).
-                    stem.transform.localScale = new Vector3(0.03f, stemH * 0.5f, 0.03f);
-                    stem.transform.localPosition = at + new Vector3(0f, stemH * 0.5f, 0f);
-                    RemoveCollider(stem);
-                    DisableShadow(stem);
-                    Tint(stem, StemGreen);
-
-                    float bloom = 0.10f + (float)rng.NextDouble() * 0.05f;
-                    var head = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                    head.name = "Flower_" + i + "_" + b;
-                    // Parented to the cluster (not the scaled stem) so the
-                    // bloom's world size is its own scale.
-                    head.transform.SetParent(cluster.transform, false);
-                    head.transform.localPosition = at + new Vector3(0f, stemH + bloom * 0.3f, 0f);
-                    head.transform.localScale = new Vector3(bloom, bloom * 0.6f, bloom);
-                    RemoveCollider(head);
-                    DisableShadow(head);
-                    Tint(head, PetalColor(rng));
-                }
-            }
-        }
-
-        private static Color PetalColor(System.Random rng)
-        {
-            switch (rng.Next(0, 3))
-            {
-                case 0: return PetalRed;
-                case 1: return PetalYellow;
-                default: return PetalPink;
             }
         }
 

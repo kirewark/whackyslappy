@@ -69,7 +69,7 @@ namespace WhackySlappy.Core
             if (maxRad < 1)
             {
                 // Too small to round: one flat slice.
-                GUI.color = c;
+                GUI.color = c.linear;
                 GUI.DrawTexture(new Rect(px, py, pw, ph), s_solid);
                 GUI.color = Color.white;
                 return;
@@ -80,7 +80,7 @@ namespace WhackySlappy.Core
 
             // Flat fill first: two solid bands that overlap in the middle
             // cover everything except the four corner squares.
-            GUI.color = c;
+            GUI.color = c.linear;
             if (pw > 2 * rad)
             {
                 GUI.DrawTexture(new Rect(px + rad, py, pw - 2 * rad, ph), s_solid);

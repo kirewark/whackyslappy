@@ -37,7 +37,7 @@ Bindings from `Whackyslappy/Assets/_Project/Scripts/Player/PlayerInputReader.cs`
 
 ## Tech
 
-- Unity 6 (`6000.1.0f1`), built-in render pipeline, WebGL target.
+- Unity 6 (`6000.3.27f2`), built-in render pipeline, WebGL target.
 - Input System 1.14 only — legacy `UnityEngine.Input` is disabled.
 - CI: GitHub Actions (`.github/workflows/ci.yml`) on a self-hosted Unity runner
   (Proxmox VM); game-ci `unity-test-runner@v4.3.2` and `unity-builder@v5.0.1`;

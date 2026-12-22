@@ -34,7 +34,7 @@ namespace WhackySlappy.Player
 
         private void Awake()
         {
-            Material bodyMat = DefaultLitMaterial.Create();
+            Material bodyMat = DefaultLitMaterial.CreateInk(0.010f, 0f);
             if (bodyMat != null) bodyMat.color = m_bodyColor;
             Material limbMat = GetLimbMaterial();
             // NPC hips sit 0.8 m up; derived from the shared leg constants
@@ -79,6 +79,7 @@ namespace WhackySlappy.Player
                 new Vector3(0f, -NpcBodyBuilder.LegLength * 0.5f, 0f), legScale, mat);
             MakePart("SweepLeg_Lower", PrimitiveType.Capsule, root.transform,
                 new Vector3(0f, -1.5f * NpcBodyBuilder.LegLength + NpcBodyBuilder.Overlap, 0f), legScale, mat);
+            AddShoe(root.transform);
             return root;
         }
 
@@ -88,7 +89,7 @@ namespace WhackySlappy.Player
         {
             if (m_limbMat == null)
             {
-                m_limbMat = DefaultLitMaterial.Create();
+                m_limbMat = DefaultLitMaterial.CreateInk(0.010f, 0f);
                 if (m_limbMat != null)
                 {
                     Color c = m_bodyColor;
@@ -113,7 +114,24 @@ namespace WhackySlappy.Player
             MakePart(legName + "_Lower", PrimitiveType.Capsule, pivot.transform,
                 new Vector3(0f, -1.5f * NpcBodyBuilder.LegLength
                     + NpcBodyBuilder.Overlap, 0f), legScale, mat);
+            AddShoe(pivot.transform);
             return pivot.transform;
+        }
+
+        /// <summary>Sneaker at the end of a player leg.</summary>
+        private void AddShoe(Transform leg)
+        {
+            Material mat = DefaultLitMaterial.CreateInk(0.010f, 0f);
+            if (mat != null)
+            {
+                mat.color = new Color(0.22f, 0.62f, 0.92f);
+                mat.SetColor("_TrimColor", Color.white);
+                mat.SetFloat("_TrimHeight", 0.30f);
+            }
+            GameObject shoe = MakePart("Shoe", PrimitiveType.Sphere, leg,
+                new Vector3(0f, -2f * NpcBodyBuilder.LegLength + NpcBodyBuilder.Overlap + 0.07f, 0.07f),
+                new Vector3(0.25f, 0.18f, 0.38f), mat);
+            ToonMeshes.Swap(shoe, ToonMeshes.Shoe());
         }
 
         /// <summary>Primitive part with collider destroyed, shadows off.</summary>
@@ -123,6 +141,8 @@ namespace WhackySlappy.Player
         {
             GameObject part = GameObject.CreatePrimitive(type);
             part.name = partName;
+            if (type == PrimitiveType.Capsule && parent != transform)
+                ToonMeshes.Swap(part, ToonMeshes.Limb());
             part.transform.SetParent(parent, false);
             part.transform.localPosition = localPos;
             part.transform.localScale = localScale;

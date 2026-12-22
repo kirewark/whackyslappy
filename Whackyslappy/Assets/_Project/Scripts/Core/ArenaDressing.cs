@@ -104,7 +104,7 @@ namespace WhackySlappy.Core
             // in the local YZ plane with its normals pinned to -X; the
             // per-flag -90 deg yaw puts that pinned normal at world -Z,
             // facing the arena, and lands the pennant width on world X.
-            // Doubled winding like ImpactBurst so no side is ever culled;
+            // Doubled winding so no side is ever culled;
             // normals stay pinned because RecalculateNormals would average
             // the mirrored winding down to nothing.
             Mesh pennant = BuildPennantMesh();
@@ -178,11 +178,14 @@ namespace WhackySlappy.Core
                 new Vector3(-17f, 0.35f, -24.5f),
             };
             float[] yaws = { 15f, 40f, 70f, 110f };
+            Material straw = DefaultLitMaterial.Create();
+            if (straw != null)
+                straw.color = new Color(0.96f, 0.78f, 0.36f);
             for (int i = 0; i < centres.Length; i++)
             {
                 AddPrimitive(parent, PrimitiveType.Cube, "Dress_HayBale" + i,
                     centres[i], new Vector3(1.2f, 0.7f, 0.7f),
-                    new Vector3(0f, yaws[i], 0f), wood);
+                    new Vector3(0f, yaws[i], 0f), straw != null ? straw : wood);
             }
         }
 

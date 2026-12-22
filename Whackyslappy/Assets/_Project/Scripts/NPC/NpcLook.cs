@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using WhackySlappy.Core;
@@ -40,10 +41,12 @@ namespace WhackySlappy.NPC
         // assignment rule is unchanged: skin steps once every two NPCs.
         private static readonly Color[] Skins =
         {
-            new Color(0.75f, 0.88f, 1.00f), // sky
-            new Color(0.72f, 0.98f, 0.82f), // mint
-            new Color(0.90f, 0.78f, 1.00f), // lilac
-            new Color(1.00f, 0.80f, 0.88f), // bubblegum
+            new Color(1.00f, 0.80f, 0.62f), // peach
+            new Color(0.62f, 0.90f, 0.68f), // mint
+            new Color(0.80f, 0.66f, 1.00f), // lilac
+            new Color(1.00f, 0.68f, 0.74f), // bubblegum
+            new Color(0.58f, 0.82f, 1.00f), // sky
+            new Color(0.80f, 0.56f, 0.40f), // cocoa
         };
 
         // Static counters leak across play sessions (AGENTS rule 21), so
@@ -61,8 +64,8 @@ namespace WhackySlappy.NPC
         }
 
         /// <summary>
-        /// Advances the cast by one NPC: shirts cycle mod 8, skins step
-        /// once every two NPCs mod 4. hasHat is derived from the same
+        /// Advances the cast by one NPC: shirts cycle mod 8, skins
+        /// step backwards mod 6, so neighbours never share a skin. hasHat is derived from the same
         /// cast index — 3 of every 5 NPCs (the 0, 1 and 3 slots of the
         /// 5-cycle) wear a hat. hatIndex cycles 0..3 across HATTED NPCs
         /// only (separate counter), so consecutive hatted NPCs get
@@ -76,7 +79,7 @@ namespace WhackySlappy.NPC
             s_index = i + 1;
 
             shirt = Shirts[i % Shirts.Length];
-            skin = Skins[(i / 2) % Skins.Length];
+            skin = Skins[(i * 5) % Skins.Length];
             hasHat = (i % 5) == 0 || (i % 5) == 1 || (i % 5) == 3;
             hatIndex = s_hattedIndex % 4;
             if (hasHat)
@@ -152,6 +155,98 @@ namespace WhackySlappy.NPC
             return hatRoot.transform;
         }
 
+        /// <summary>Trousers and sneakers that go with a shirt.</summary>
+        public static void Outfit(Color shirt, out Color pants, out Color shoes)
+        {
+            Color.RGBToHSV(shirt, out float h, out float s, out float v);
+            pants = Color.HSVToRGB((h + 0.55f) % 1f, 0.42f, 0.44f);
+            shoes = Color.HSVToRGB((h + 0.50f) % 1f, 0.75f, 0.95f);
+        }
+
+        /// <summary>
+        /// Nose and ears for everybody, one of four hair styles for the
+        /// bare-headed. Parts hang on the head and have no colliders.
+        /// </summary>
+        public static void AddFeatures(Transform head, Material headMat, Color skin, bool hasHat)
+        {
+            Color warm = Color.Lerp(skin, new Color(1f, 0.35f, 0.30f), 0.38f);
+            var pieces = new List<ToonMeshes.Piece>();
+            Feature(pieces, ToonMeshes.Ball(), new Vector3(0f, -0.01f, 0.53f),
+                new Vector3(0.20f, 0.17f, 0.17f), Quaternion.identity, warm);
+            for (int side = -1; side <= 1; side += 2)
+                Feature(pieces, ToonMeshes.Ball(), new Vector3(side * 0.51f, 0.02f, -0.02f),
+                    new Vector3(0.12f, 0.24f, 0.19f), Quaternion.Euler(0f, side * 20f, side * -10f), skin);
+            for (int side = -1; side <= 1; side += 2)
+                Feature(pieces, ToonMeshes.Ball(), new Vector3(side * 0.30f, -0.09f, 0.395f),
+                    new Vector3(0.17f, 0.12f, 0.06f), Quaternion.Euler(0f, side * 37f, 0f),
+                    Color.Lerp(skin, new Color(1f, 0.30f, 0.34f), 0.55f));
+            if (!hasHat)
+                AddHair(pieces);
+            if (headMat == null)
+                return;
+            var part = new GameObject("Features");
+            part.layer = head.gameObject.layer;
+            part.transform.SetParent(head, false);
+            part.AddComponent<MeshFilter>().mesh = ToonMeshes.Merge("Features", pieces);
+            part.AddComponent<MeshRenderer>().sharedMaterial = new Material(headMat) { color = Color.white };
+        }
+
+        private static void AddHair(List<ToonMeshes.Piece> pieces)
+        {
+            int style = (s_index * 7 + 3) % 4;
+            Color hair = HairColors[(s_index * 5) % HairColors.Length];
+            switch (style)
+            {
+                case 0: // Mohawk of fat spikes.
+                    for (int i = 0; i < 6; i++)
+                    {
+                        float a = Mathf.Lerp(-48f, 70f, i / 5f);
+                        Quaternion q = Quaternion.Euler(-a, 0f, 0f);
+                        Feature(pieces, ToonMeshes.Spike(), q * new Vector3(0f, 0.43f, 0f),
+                            new Vector3(0.15f, 0.36f, 0.24f), q, hair);
+                    }
+                    break;
+                case 1: // Curls.
+                    for (int i = 0; i < 13; i++)
+                    {
+                        float a = i * 2.39996f, tilt = 10f + i * 5.2f;
+                        Quaternion q = Quaternion.Euler(0f, a * Mathf.Rad2Deg, 0f) * Quaternion.Euler(tilt, 0f, 0f);
+                        Vector3 at = q * new Vector3(0f, 0.47f, 0f) + new Vector3(0f, 0.02f, -0.07f);
+                        Feature(pieces, ToonMeshes.Ball(), at, Vector3.one * 0.27f, q, hair);
+                    }
+                    break;
+                case 2: // Three springy strands.
+                    for (int i = -1; i <= 1; i++)
+                    {
+                        Quaternion q = Quaternion.Euler(-8f, 0f, i * -26f);
+                        Feature(pieces, ToonMeshes.Spike(), q * new Vector3(0f, 0.45f, 0f),
+                            new Vector3(0.10f, 0.42f - Mathf.Abs(i) * 0.08f, 0.10f), q, hair);
+                    }
+                    break;
+                default: // Big quiff.
+                    Feature(pieces, ToonMeshes.Ball(), new Vector3(0f, 0.27f, -0.12f),
+                        new Vector3(0.98f, 0.62f, 0.82f), Quaternion.Euler(-14f, 0f, 0f), hair);
+                    Feature(pieces, ToonMeshes.Ball(), new Vector3(0.05f, 0.53f, 0.20f),
+                        new Vector3(0.66f, 0.34f, 0.48f), Quaternion.Euler(-24f, 0f, -8f), hair);
+                    break;
+            }
+        }
+
+        private static readonly Color[] HairColors =
+        {
+            new Color(0.38f, 0.20f, 0.14f), new Color(1.00f, 0.52f, 0.16f), new Color(1.00f, 0.84f, 0.36f),
+            new Color(0.24f, 0.20f, 0.34f), new Color(0.98f, 0.36f, 0.62f), new Color(0.20f, 0.72f, 0.72f)
+        };
+
+        private static void Feature(List<ToonMeshes.Piece> pieces, Mesh mesh, Vector3 pos, Vector3 scale,
+            Quaternion turn, Color colour)
+        {
+            pieces.Add(new ToonMeshes.Piece
+            {
+                Mesh = mesh, Place = Matrix4x4.TRS(pos, turn, scale), Color = colour
+            });
+        }
+
         private static Color Darken(Color c)
         {
             return new Color(c.r * 0.7f, c.g * 0.7f, c.b * 0.7f, c.a);
@@ -208,7 +303,7 @@ namespace WhackySlappy.NPC
             Renderer partRenderer = part.GetComponent<Renderer>();
             if (partRenderer != null)
             {
-                Material mat = DefaultLitMaterial.Create();
+                Material mat = DefaultLitMaterial.CreateInk(0.012f, 1f);
                 if (mat != null)
                 {
                     mat.color = colour;

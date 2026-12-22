@@ -12,7 +12,7 @@ Read this file before you change the repo. Read `Design.md` for the game design.
 
 | Item | Value |
 |------|-------|
-| Unity version | `6000.1.0f1` (see `Whackyslappy/ProjectSettings/ProjectVersion.txt`) |
+| Unity version | `6000.3.27f2` (see `Whackyslappy/ProjectSettings/ProjectVersion.txt`) |
 | Unity project root | `Whackyslappy/` (not the repo root) |
 | Render pipeline | Built-in |
 | Input | Input System 1.14 **only**. Do not use `UnityEngine.Input` (legacy is disabled). |
@@ -101,7 +101,8 @@ How the gate works and how its models are set: `.github/ai-review/README.md`.
   `python3 -c "import uuid; print(uuid.uuid4().hex)"`, `fileFormatVersion: 2`. There is
   no Editor to generate them, and lint fails without them.
 - New folders that have an asmdef also need an Editor-only asmdef for their `Editor/` folder.
-- Runtime materials only via `DefaultLitMaterial.Create()` (WebGL strips unused shaders).
+- Runtime materials only via `DefaultLitMaterial.Create()` or `CreateInk()` (WebGL strips unused shaders). Custom shaders live in
+  `Resources/Shaders/` and are loaded with `Resources.Load<Shader>`; see "The 2026-12 look" in `VISUAL_PASS.md`.
 - URL query options the player reads: `?q=low|high|off` (graphics), `?fps=1` (fps
   counter + telemetry), `?shot=overview|slap|getup` (photo mode).
 - Visual changes: before merging, review the screenshot frames AND the `smoke.json`

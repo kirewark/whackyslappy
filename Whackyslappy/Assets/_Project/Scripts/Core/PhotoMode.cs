@@ -41,7 +41,7 @@ namespace WhackySlappy.Core
             if (string.IsNullOrEmpty(shot))
                 return;
 
-            if (shot != "overview" && shot != "slap" && shot != "getup")
+            if (shot != "overview" && shot != "slap" && shot != "getup" && shot != "win" && shot != "pause")
             {
                 Debug.Log("[shot] start {\"name\":\"" + shot + "\",\"error\":\"unknown shot\"}");
                 Debug.Log("[shot] done");
@@ -144,6 +144,19 @@ namespace WhackySlappy.Core
 
             private void Stage(FirstPersonController fps, NpcSpawner spawner, SlapHand hand)
             {
+                // The two cards are shown over the normal game, not staged.
+                if (m_shot == "win" || m_shot == "pause")
+                {
+                    if (m_shot == "win")
+                        Object.FindAnyObjectByType<WinState>()?.PreviewCard();
+                    else
+                        Object.FindAnyObjectByType<PauseOverlay>()?.PreviewPause();
+                    Debug.Log("[shot] start {\"name\":\"" + m_shot + "\"}");
+                    Debug.Log("[shot] done");
+                    Destroy(gameObject);
+                    return;
+                }
+
                 // Headless CI: nothing should need a real mouse or keyboard.
                 fps.enabled = false;
                 var reader = fps.GetComponent<PlayerInputReader>();
@@ -227,6 +240,7 @@ namespace WhackySlappy.Core
                 var camGo = new GameObject("PhotoModeCamera");
                 Camera cam = camGo.AddComponent<Camera>();
                 cam.depth = 100f;
+                CameraFx.Attach(cam);
                 camGo.transform.SetPositionAndRotation(position, rotation);
                 return cam;
             }

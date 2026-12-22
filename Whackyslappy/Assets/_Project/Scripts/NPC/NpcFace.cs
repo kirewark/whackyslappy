@@ -40,9 +40,9 @@ namespace WhackySlappy.NPC
         // Eyes: big white googly spheres of radius 0.085 (scale 0.17),
         // centres pushed onto the head sphere surface at x +-0.085,
         // y +0.09 so they bulge halfway out of the face.
-        private const float EyeX = 0.085f;
+        private const float EyeX = 0.092f;
         private const float EyeY = 0.09f;
-        private static readonly Vector3 EyeBaseScale = new Vector3(0.17f, 0.17f, 0.17f);
+        private static readonly Vector3 EyeBaseScale = new Vector3(0.18f, 0.20f, 0.17f);
         private static readonly float EyeZ = SurfaceZ(EyeX, EyeY);
         private static readonly Vector3 LeftEyePos = new Vector3(-EyeX, EyeY, EyeZ);
         private static readonly Vector3 RightEyePos = new Vector3(EyeX, EyeY, EyeZ);
@@ -60,9 +60,9 @@ namespace WhackySlappy.NPC
 
         // Brows: dark bars above the eyes, rolled +-BrowTiltDeg at idle
         // so the inner ends lift for the surprised, silly read.
-        private static readonly Vector3 LeftBrowPos = new Vector3(-EyeX, 0.19f, 0.26f);
-        private static readonly Vector3 RightBrowPos = new Vector3(EyeX, 0.19f, 0.26f);
-        private static readonly Vector3 BrowBaseScale = new Vector3(0.16f, 0.04f, 0.03f);
+        private static readonly Vector3 LeftBrowPos = new Vector3(-EyeX, 0.215f, 0.262f);
+        private static readonly Vector3 RightBrowPos = new Vector3(EyeX, 0.215f, 0.262f);
+        private static readonly Vector3 BrowBaseScale = new Vector3(0.17f, 0.055f, 0.06f);
         private const float BrowTiltDeg = 12f;
         private static readonly Quaternion LeftBrowIdleRot = Quaternion.Euler(0f, 0f, BrowTiltDeg);
         private static readonly Quaternion RightBrowIdleRot = Quaternion.Euler(0f, 0f, -BrowTiltDeg);
@@ -72,25 +72,17 @@ namespace WhackySlappy.NPC
         // the whole grin stands ~0.05 tall), merged into ONE mesh by
         // BuildGrin. The merged GameObject sits at GrinCentre with unit
         // scale; MouthBaseScale stays the expression multiplier base.
-        private const int GrinCubeCount = 5;
-        private const float GrinHalfWidth = 0.06f;
-        private const float GrinEndLift = 0.03f;
-        private const float GrinBaseY = -0.08f;
-        private static readonly Vector3 GrinCubeScale = new Vector3(0.038f, 0.02f, 0.03f);
+        private const int GrinCubeCount = 9;
+        private const float GrinHalfWidth = 0.085f;
+        private const float GrinEndLift = 0.04f;
+        private const float GrinBaseY = -0.115f;
+        private static readonly Vector3 GrinCubeScale = new Vector3(0.034f, 0.028f, 0.03f);
         private static readonly Vector3 GrinCentre =
             new Vector3(0f, GrinBaseY, SurfaceZ(0f, GrinBaseY));
         private static readonly Vector3 MouthBaseScale = Vector3.one;
 
-        // Cheeks: pale warm blush spheres of radius 0.03 (scale 0.06)
-        // pushed onto the sphere surface below the eyes.
-        private static readonly Vector3 LeftCheekPos =
-            new Vector3(-0.11f, -0.02f, SurfaceZ(0.11f, -0.02f));
-        private static readonly Vector3 RightCheekPos =
-            new Vector3(0.11f, -0.02f, SurfaceZ(0.11f, -0.02f));
-        private static readonly Vector3 CheekBaseScale = new Vector3(0.06f, 0.06f, 0.06f);
-        private static readonly Color CheekColor = new Color(1.00f, 0.72f, 0.72f);
 
-        private static readonly Vector3 TonguePos = new Vector3(0f, -0.095f, 0.3f);
+        private static readonly Vector3 TonguePos = new Vector3(0f, -0.130f, 0.3f);
         private const float OrbitR = 0.045f;   // Dizzy pupil orbit radius around eye centre.
         private const float CrossShift = 0.035f; // Hit pupils slide toward the nose.
 
@@ -152,20 +144,16 @@ namespace WhackySlappy.NPC
 
             // Brows: thick dark bars above the eyes, rolled +-12 degrees
             // at idle so the inner ends lift (surprised and silly).
-            face.m_leftBrow = MakePart("BrowL", PrimitiveType.Cube, faceGO.transform,
+            face.m_leftBrow = MakePart("BrowL", PrimitiveType.Sphere, faceGO.transform,
                 LeftBrowPos, BrowBaseScale, baseMaterial,
                 new Color(0.15f, 0.12f, 0.1f), layer).transform;
-            face.m_rightBrow = MakePart("BrowR", PrimitiveType.Cube, faceGO.transform,
+            face.m_rightBrow = MakePart("BrowR", PrimitiveType.Sphere, faceGO.transform,
                 RightBrowPos, BrowBaseScale, baseMaterial,
                 new Color(0.15f, 0.12f, 0.1f), layer).transform;
             face.m_leftBrow.localRotation = LeftBrowIdleRot;
             face.m_rightBrow.localRotation = RightBrowIdleRot;
 
             // Cheeks: pale warm blush spheres below the eyes.
-            MakePart("CheekL", PrimitiveType.Sphere, faceGO.transform,
-                LeftCheekPos, CheekBaseScale, baseMaterial, CheekColor, layer);
-            MakePart("CheekR", PrimitiveType.Sphere, faceGO.transform,
-                RightCheekPos, CheekBaseScale, baseMaterial, CheekColor, layer);
 
             // Mouth: five dark cubes on a parabola, merged into one mesh
             // (one extra GameObject never exists; see BuildGrin).
@@ -177,6 +165,20 @@ namespace WhackySlappy.NPC
                 new Color(0.85f, 0.2f, 0.2f), layer).transform;
             face.m_tongue.gameObject.SetActive(false);
 
+            foreach (Transform pupil in new[] { face.m_leftPupil, face.m_rightPupil })
+            {
+                GameObject glint = MakePart("Glint", PrimitiveType.Sphere, pupil,
+                    new Vector3(0.16f, 0.24f, 0.36f), Vector3.one * 0.34f, baseMaterial, Color.white, layer);
+                ToonMeshes.Absorb(pupil.gameObject, glint);
+            }
+            foreach (Renderer r in faceGO.GetComponentsInChildren<Renderer>())
+            {
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                if (r.name.StartsWith("Pupil") || r.name == "Mouth")
+                    r.sharedMaterial.SetFloat("_OutlineWidth", 0f);
+                if (r.name.StartsWith("Eye") || r.name.StartsWith("Pupil"))
+                    r.sharedMaterial.SetFloat("_Glossiness", 0.7f);
+            }
             face.InitTargets();
             return face;
         }
@@ -223,7 +225,7 @@ namespace WhackySlappy.NPC
             if (mat != null)
             {
                 mat.color = color;
-                renderer.material = mat;
+                renderer.sharedMaterial = mat;
             }
 
             return part;
@@ -237,7 +239,11 @@ namespace WhackySlappy.NPC
         private static float SurfaceZ(float x, float y)
         {
             float r2 = HeadRadius * HeadRadius - x * x - y * y;
-            return r2 > 0f ? Mathf.Sqrt(r2) : 0f;
+            // ToonMeshes.Head has cheeks: follow the same bulge, or the
+            // mouth sinks into the skin.
+            float k = y / (2f * HeadRadius) + 0.20f;
+            float jowl = 1f + 0.07f * Mathf.Exp(-k * k / 0.03f);
+            return r2 > 0f ? Mathf.Sqrt(r2) * jowl + 0.004f : 0f;
         }
 
         /// <summary>
@@ -252,8 +258,6 @@ namespace WhackySlappy.NPC
         private static Transform BuildGrin(Transform faceGO, Material baseMaterial, int layer)
         {
             // One cube template supplies the mesh for all five instances.
-            var template = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            Mesh cubeMesh = template.GetComponent<MeshFilter>().sharedMesh;
 
             var instances = new CombineInstance[GrinCubeCount];
             for (int i = 0; i < GrinCubeCount; i++)
@@ -265,7 +269,7 @@ namespace WhackySlappy.NPC
                 float y = GrinBaseY + GrinEndLift * t * t;
                 instances[i] = new CombineInstance
                 {
-                    mesh = cubeMesh,
+                    mesh = ToonMeshes.Ball(),
                     transform = Matrix4x4.TRS(
                         new Vector3(x, y, SurfaceZ(x, y)) - GrinCentre,
                         Quaternion.identity,
@@ -276,7 +280,6 @@ namespace WhackySlappy.NPC
             Mesh grin = new Mesh { name = "NpcFace_Grin" };
             grin.CombineMeshes(instances, true, true);
             grin.RecalculateBounds();
-            DestroyImmediate(template);
 
             var mouth = new GameObject("Mouth");
             mouth.transform.SetParent(faceGO, false);
@@ -294,7 +297,7 @@ namespace WhackySlappy.NPC
             if (mat != null)
             {
                 mat.color = new Color(0.28f, 0.09f, 0.09f);
-                renderer.material = mat;
+                renderer.sharedMaterial = mat;
             }
 
             return mouth.transform;
