@@ -111,7 +111,7 @@ namespace WhackySlappy.Core
             float right = w - margin;
             float y = margin + label * 0.5f;
             ChunkyText.Draw(new Vector2(right - ChunkyText.Width("SCORE", label) * 0.5f, y), label, "SCORE", kGold, kInk);
-            y += label * 1.5f + h * m_scoreSize * 0.5f;
+            y += label * 1.9f + h * m_scoreSize * 0.5f;
             ChunkyText.Draw(new Vector2(right - ChunkyText.Width(m_scoreText, size) * 0.5f, y),
                 size, m_scoreText, kCream, kInk);
 

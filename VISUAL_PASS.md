@@ -5,6 +5,22 @@ prototype. `STRATEGY.md` holds the tracks and the store fork (§3.1: the long-li
 is cut from `main` later); `Design.md` holds the gameplay spec; `AGENTS.md` holds the repo rules.
 Every phase here lands on `main` and must not change the store fork plan.
 
+
+## The 2026-12 look (replaces older rules where they disagree)
+
+The owner approved a full visual overhaul on 2026-12-22. It changes looks only, never slap feel.
+
+- **Shaders:** our own, in `Resources/Shaders/`. `WsCommon.cginc` holds the sun, haze, wind and slap ripple every
+  surface shares. `Toon` is the default surface, `ToonOutline` adds ink for characters and the glove. `Ground`, `Grass`,
+  `Foliage` and `Sky` draw the world, `Fx` draws effect sprites, `Post` does bloom and colour grade.
+- **Shadow passes** must not use `SHADOW_COORDS` or `SHADOW_ATTENUATION`; guard lit code with `UNITY_PASS_SHADOWCASTER`.
+- **Effects:** `SlapFx` recipes, drawn by `FxParticles` as one mesh and one draw call. `ImpactBurst` is gone.
+- **Lettering:** `ChunkyText` (strokes in code) for all interface text, `ComicWord` for hit words. `VoxelText` is gone.
+- **Interface colours:** the project is linear, so pass `.linear` colours to `GUI.color`.
+- **Speed:** `WorldFx` lowers the graphics by itself when the frame rate stays below 42. `?q=low|high|off` fixes the
+  level and `?fps=1` shows the rate. The old 140 draw call limit no longer applies; judge by real frame rate.
+- **Still in force:** no screen shake, no flash frames, no reaction of the camera to hits.
+
 ## 1. Goal and limits
 
 Goal: the browser build must look deliberate, warm and funny in one glance — a "silly cartoon"

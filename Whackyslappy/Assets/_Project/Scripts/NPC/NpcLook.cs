@@ -64,8 +64,8 @@ namespace WhackySlappy.NPC
         }
 
         /// <summary>
-        /// Advances the cast by one NPC: shirts cycle mod 8, skins step
-        /// once every two NPCs mod 4. hasHat is derived from the same
+        /// Advances the cast by one NPC: shirts cycle mod 8, skins
+        /// step backwards mod 6, so neighbours never share a skin. hasHat is derived from the same
         /// cast index — 3 of every 5 NPCs (the 0, 1 and 3 slots of the
         /// 5-cycle) wear a hat. hatIndex cycles 0..3 across HATTED NPCs
         /// only (separate counter), so consecutive hatted NPCs get
@@ -79,7 +79,7 @@ namespace WhackySlappy.NPC
             s_index = i + 1;
 
             shirt = Shirts[i % Shirts.Length];
-            skin = Skins[(i / 2) % Skins.Length];
+            skin = Skins[(i * 5) % Skins.Length];
             hasHat = (i % 5) == 0 || (i % 5) == 1 || (i % 5) == 3;
             hatIndex = s_hattedIndex % 4;
             if (hasHat)

@@ -286,7 +286,6 @@ namespace WhackySlappy.Core
 
             // WarmUp only builds the hidden ImpactBurst host and its pool;
             // it shows no burst, so the first slap never builds it mid-swing.
-            ImpactBurst.WarmUp();
         }
 
         /// <summary>

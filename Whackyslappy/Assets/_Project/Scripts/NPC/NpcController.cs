@@ -1021,7 +1021,7 @@ namespace WhackySlappy.NPC
                 if (m_hitCooldownTimer > 0f || m_sweepCooldownTimer > 0f)
                     return;
                 OnSwept(in hit);
-                ImpactBurst.Spawn(hit.Point, hit.Strength);
+                SlapFx.Burst(hit.Point, hit.Strength);
                 NpcVoice.Yelp(transform.position, hit.Strength, transform, m_voiceTier);
 
                 // Scoring: the sweep passed both cooldown gates, so it is
@@ -1040,7 +1040,7 @@ namespace WhackySlappy.NPC
 
                 // State/ragdoll reaction (no physics here).
                 OnSlapped(hit.Impulse, hit.Point);
-                ImpactBurst.Spawn(hit.Point, hit.Strength);
+                SlapFx.Burst(hit.Point, hit.Strength);
 
                 // WeightyHit pass: this NPC owns the slap impulse and
                 // applies it ONCE at the contact point (ApplySlapImpulse),
@@ -2282,6 +2282,7 @@ namespace WhackySlappy.NPC
                 bodyMat.color = shirt;
                 bodyMat.SetColor("_TrimColor", pants);
                 bodyMat.SetFloat("_TrimHeight", 0.30f);
+                bodyMat.SetFloat("_Glossiness", 0f); // cloth does not shine
                 body.GetComponent<Renderer>().material = bodyMat;
             }
 

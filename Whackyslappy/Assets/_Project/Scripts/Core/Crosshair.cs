@@ -13,6 +13,8 @@ namespace WhackySlappy.Core
 
         private void OnGUI()
         {
+            if (PauseOverlay.CardVisible || WinState.CardVisible)
+                return;
             var cx = Screen.width * 0.5f;
             var cy = Screen.height * 0.5f;
             var size = m_dotSize;
