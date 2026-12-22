@@ -33,7 +33,7 @@ Shader "WhackySlappy/Fx"
                 float3 c = i.col.rgb;
                 float s = i.k.x;
                 if (s < 0.5) { a = saturate(1 - r); a = a * a * (3 - 2 * a); }
-                else if (s < 1.5) { a = smoothstep(0.98, 0.93, r) * smoothstep(lerp(0.45, 0.88, i.k.y), lerp(0.62, 0.94, i.k.y), r); }
+                else if (s < 1.5) { a = smoothstep(0.98, 0.93, r) * smoothstep(lerp(0.72, 0.93, i.k.y), lerp(0.80, 0.96, i.k.y), r); }
                 else if (s < 2.5)
                 {
                     float ang = atan2(p.y, p.x) / 6.2831853 * 5;

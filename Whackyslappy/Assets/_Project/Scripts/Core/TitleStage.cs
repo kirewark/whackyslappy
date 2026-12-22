@@ -24,8 +24,8 @@ namespace WhackySlappy.Core
         private static readonly string[] ArmNames = { "Arm_L_Upper", "Arm_L_Lower", "Arm_R_Upper", "Arm_R_Lower" };
         private static readonly Vector3[] Shoulders =
         {
-            new Vector3(-0.42f, 0.8f, 0f), new Vector3(-0.42f, 0.8f, 0f),
-            new Vector3(0.42f, 0.8f, 0f), new Vector3(0.42f, 0.8f, 0f)
+            new Vector3(-0.33f, 0.68f, 0f), new Vector3(-0.33f, 0.68f, 0f),
+            new Vector3(0.33f, 0.68f, 0f), new Vector3(0.33f, 0.68f, 0f)
         };
 
         private void Start()
@@ -97,10 +97,22 @@ namespace WhackySlappy.Core
                     if (m_arms[i][k] == null)
                         continue;
                     float side = k < 2 ? -1f : 1f;
-                    float lift = 128f + Mathf.Sin(beat * 2f + k) * 14f;
-                    Quaternion q = Quaternion.Euler(0f, 0f, side * lift);
-                    m_arms[i][k].localPosition = Shoulders[k] + q * (m_armPos[i][k] - Shoulders[k]);
-                    m_arms[i][k].localRotation = q;
+                    // Both halves share the shoulder swing; the forearm then
+                    // bends about the elbow, so the arm never comes apart.
+                    float swing = Mathf.Sin(beat * 2f + (k < 2 ? 0f : 1.3f));
+                    Quaternion q = Quaternion.Euler(0f, 0f, side * (122f + swing * 12f));
+                    Vector3 shoulder = Shoulders[k];
+                    Vector3 rest = m_armPos[i][k] - new Vector3(side * 0.42f, 0.8f, 0f);
+                    if (k % 2 == 0)
+                    {
+                        m_arms[i][k].localPosition = shoulder + q * rest;
+                        m_arms[i][k].localRotation = q;
+                        continue;
+                    }
+                    var elbow = new Vector3(0f, -0.40f, 0f);
+                    Quaternion bend = q * Quaternion.Euler(0f, 0f, side * (28f + swing * 16f));
+                    m_arms[i][k].localPosition = shoulder + q * elbow + bend * (rest - elbow);
+                    m_arms[i][k].localRotation = bend;
                 }
             }
         }

@@ -19,8 +19,8 @@ namespace WhackySlappy.Core
     /// </summary>
     public static class EnvironmentBuilder
     {
-        private const float SunPitch = 34f;
-        private const float SunYaw = 232f;
+        private const float SunPitch = 40f;
+        private const float SunYaw = 320f;
         private const float GroundPlaneSize = 60f; // the hills take over past 25 m
         private static readonly Color AmbientFlat = new Color(0.62f, 0.68f, 0.76f);
         private static readonly Color PathColor = new Color(0.80f, 0.64f, 0.44f);

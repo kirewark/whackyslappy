@@ -158,7 +158,7 @@ namespace WhackySlappy.Core
 
         private void DrawPause(float w, float h)
         {
-            GUI.color = new Color(0.10f, 0.05f, 0.16f, m_dimAlpha);
+            GUI.color = new Color(0.10f, 0.05f, 0.16f, m_dimAlpha).linear;
             GUI.DrawTexture(new Rect(0f, 0f, w, h), Texture2D.whiteTexture);
             GUI.color = Color.white;
             ChunkyText.Draw(new Vector2(w * 0.5f, h * 0.38f), Fit("PAUSED", h * 0.15f, w * 0.8f),

@@ -91,12 +91,13 @@ namespace WhackySlappy.Core
                         if (pass == 0)
                         {
                             r.y += shadow * height;
-                            GUI.color = new Color(ink.r * 0.5f, ink.g * 0.5f, ink.b * 0.5f, 0.45f * ink.a * saved.a);
+                            GUI.color = new Color(ink.r * 0.5f, ink.g * 0.5f, ink.b * 0.5f, 0.45f * ink.a * saved.a).linear;
                             GUI.DrawTexture(r, g.Ink);
                         }
                         else
                         {
-                            GUI.color = pass == 1 ? ink * saved : fill * saved;
+                            // GUI tints reach the screen raw in linear colour space.
+                            GUI.color = (pass == 1 ? ink * saved : fill * saved).linear;
                             GUI.DrawTexture(r, pass == 1 ? g.Ink : g.Fill);
                         }
                         GUI.matrix = savedMatrix;

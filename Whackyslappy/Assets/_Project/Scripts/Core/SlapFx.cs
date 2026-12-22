@@ -30,8 +30,8 @@ namespace WhackySlappy.Core
             float k = Mathf.Clamp(strength, 0.25f, 1.25f);
 
             // Two shock rings, one fast and thin, one fat and warm.
-            Ring(point, 0.15f, 1.5f * k + 0.5f, 0.28f, Cream, false);
-            Ring(point, 0.10f, 0.9f * k + 0.3f, 0.36f, k > 0.8f ? Hot : Gold, false);
+            Ring(point, 0.15f, 1.0f * k + 0.35f, 0.26f, new Color(Cream.r, Cream.g, Cream.b, 0.75f), false);
+            Ring(point, 0.10f, 0.6f * k + 0.2f, 0.34f, k > 0.8f ? Hot : Gold, false);
             // A dust ring rolls over the grass.
             Ring(new Vector3(point.x, 0.25f, point.z), 0.3f, 2.6f * k, 0.45f,
                 new Color(Dust.r, Dust.g, Dust.b, 0.55f), true);

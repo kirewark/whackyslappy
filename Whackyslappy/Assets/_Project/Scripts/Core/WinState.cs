@@ -267,7 +267,7 @@ namespace WhackySlappy.Core
             }
 
             // Dim the arena behind the card (same recipe as the pause card).
-            GUI.color = kDimColor;
+            GUI.color = kDimColor.linear;
             GUI.DrawTexture(new Rect(0f, 0f, w, h), Texture2D.whiteTexture);
             GUI.color = Color.white;
 

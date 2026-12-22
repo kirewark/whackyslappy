@@ -239,7 +239,11 @@ namespace WhackySlappy.NPC
         private static float SurfaceZ(float x, float y)
         {
             float r2 = HeadRadius * HeadRadius - x * x - y * y;
-            return r2 > 0f ? Mathf.Sqrt(r2) : 0f;
+            // ToonMeshes.Head has cheeks: follow the same bulge, or the
+            // mouth sinks into the skin.
+            float k = y / (2f * HeadRadius) + 0.20f;
+            float jowl = 1f + 0.07f * Mathf.Exp(-k * k / 0.03f);
+            return r2 > 0f ? Mathf.Sqrt(r2) * jowl + 0.004f : 0f;
         }
 
         /// <summary>

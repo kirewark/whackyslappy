@@ -18,8 +18,8 @@ namespace WhackySlappy.Core
             {
                 new Vector2(0.00f, -1.00f), new Vector2(0.24f, -0.98f), new Vector2(0.42f, -0.86f),
                 new Vector2(0.52f, -0.62f), new Vector2(0.55f, -0.34f), new Vector2(0.52f, -0.04f),
-                new Vector2(0.45f, 0.28f), new Vector2(0.38f, 0.56f), new Vector2(0.29f, 0.80f),
-                new Vector2(0.17f, 0.95f), new Vector2(0.00f, 1.00f)
+                new Vector2(0.47f, 0.28f), new Vector2(0.44f, 0.56f), new Vector2(0.38f, 0.78f),
+                new Vector2(0.24f, 0.94f), new Vector2(0.00f, 1.00f)
             });
         }
 

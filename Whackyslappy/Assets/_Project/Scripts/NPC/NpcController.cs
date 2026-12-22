@@ -1083,8 +1083,8 @@ namespace WhackySlappy.NPC
                 // Comic hit word: spawn the tier word at the hit point in
                 // world space (parent null, so it stays put when the NPC is
                 // launched). Uses the tier already computed above (r.Tier);
-                // no second physics query. VoxelText caps live words and
-                // returns null at the cap, so ignoring the result is safe.
+                // no second physics query. ComicWord caps live words and
+                // drops the oldest at the cap.
                 string word;
                 Color wordColor;
                 switch (r.Tier)
@@ -1107,7 +1107,7 @@ namespace WhackySlappy.NPC
                         break;
                 }
                 if (word != null)
-                    VoxelText.Spawn(word, hit.Point + Vector3.up * 0.75f, wordColor, 0.20f, null);
+                    ComicWord.Show(word, hit.Point + Vector3.up * 0.75f, wordColor);
 
                 // Scoring: fired before health so the hit is always
                 // counted, even when this same slap lands the kill.
